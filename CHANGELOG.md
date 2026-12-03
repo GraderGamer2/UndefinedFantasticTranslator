@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — TranslateGemma candidate admission gate (unreleased)
+
+- Build #20 passed integrated HY-MT long-document compilation, all regressions and NLLB smoke; artifact 15687058183 (21,835,638 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47039353549 . Real licensed HY-MT inference remains pending.
+- Add development-only exact-size/SHA-256 TranslateGemma 4B Q4_K_M candidate probe, Gemma 3 metadata validation, safe literal/control prompt tokenization comparison, mandatory original processor fixture token-ID parity, optional bounded CPU-only greedy inference and aggregate illustrative metrics. Candidate is not runtime registered; no downloads or weights in CI. Original gated template and pinned raw candidate pointer unavailable during research; current publisher pointer and upload revision recorded, official parity unverified.
+- Add local-only official processor fixture exporter using existing development Transformers/PyTorch installation, no remote code or model weights, and model-independent candidate contract tests. Standalone contract tests passed locally using GCC 14.2/C++23/O3/Zen 3/LTO, with exact header/test blob hashes verified. Snapshot provenance must be verified independently; header is caller attestation. New integrated compilation pending. No extra AppImage dependencies.
+
 ## 2026-12-03 — Bounded long-text HY-MT translation (unreleased)
 
 - Build #19 passed native compilation, synthetic reference-export regression and NLLB smoke, artifact 15686314285 (21,858,630 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47037815900 .

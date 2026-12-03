@@ -122,3 +122,54 @@ Runtime preview: the exact build #15 manifest is now registered for explicit exp
 Build #17 compiled the experimental runtime and passed all offline tests, but the live native model-manager smoke failed before inference with libcurl's maximum-file-size error. The next commit corrects redirect-sensitive size checking and extends the smoke to require an interrupted real transfer and resume. The successful build #15 development probe remains the evidence for actual Marian inference until the runtime smoke passes.
 
 Build #18 passed the actual native Marian manager/runtime lifecycle, including cancellation after 2,986,198 partial weight bytes, HTTPS resume, SHA-256 verification, translation, release and removal. This verifies integration, not broader translation accuracy or upstream tokenizer parity. The benchmark now accepts an explicit Marian runtime choice to enable comparable evaluation.
+
+
+## TranslateGemma development admission probe (2026-12-03)
+
+Candidate: https://huggingface.co/mradermacher/translategemma-4b-it-GGUF
+file translategemma-4b-it.Q4_K_M.gguf, upload commit
+b89d835d2f2b802f50f3a30f1f963c7c43de4723. Publisher's current raw LFS
+pointer reports 2,489,909,760 bytes and SHA-256
+81200d03e843d2ec1ece6eeafe7d13cb6e5211e1fcd336ade55790b683a08330.
+Pinned raw pointer retrieval was unavailable; verify it independently
+before acquisition. This is the direct Google-derived repository, not the
+similarly named fine-tuned TranslateGemma-4B-GGUF repository. Review the
+Gemma terms and prohibited use policy. No automatic download, model
+redistribution, vision projector, or runtime registration.
+
+The official model card prescribes structured source/target language fields,
+and shows greedy text generation. The public reproduction of the template
+in https://github.com/ggml-org/llama.cpp/issues/19295 provides a candidate
+text-only rendering, but the original gated template could not be fetched
+here. Exact official processor token-ID parity is a mandatory admission
+gate, not inferred from the copied template. The standalone probe compares
+safe separate control/plain spans against full trusted synthetic prompt
+tokenization and against four official-processor reference token lists.
+If any differ, it refuses inference. The source phrases are fixed fixtures,
+not arbitrary user text. The model file is verified in full before even
+vocabulary-only loading. The optional CPU-only phase checks memory headroom,
+uses fresh contexts, greedy generation and bounded output; reports
+illustrative chrF2, structural flags, load/inference time and peak RSS only.
+No candidate weights are fetched in CI.
+
+Obtain an authorized local processor snapshot of google/translategemma-4b-it
+at 10042cb0e6e7fdce748996a71dc3dc432a4e0c89, verifying its upstream origin
+and file integrity independently. In a separate development environment
+with Transformers/PyTorch installed (not application dependencies):
+
+    python3 -B tools/export_gemma_reference.py --accept-gemma-terms --verified-processor-dir /private/google-processor --output /private/gemma-reference.ids
+
+This uses local_files_only and disables remote code, loads only the
+processor, and exports token IDs for fixed English/Indonesian/German/Japanese
+fixtures. The header is a caller attestation, not proof of the processor
+snapshot provenance. Record the actual processor and Transformers versions
+with the results. Verify the candidate's pinned pointer, review terms, and
+supply the exact local file explicitly:
+
+    ./build/uft_gemma_probe --accept-gemma-terms --tokenizer-only /private/translategemma-4b-it.Q4_K_M.gguf /private/gemma-reference.ids
+    ./build/uft_gemma_probe --accept-gemma-terms --cpu-inference /private/translategemma-4b-it.Q4_K_M.gguf /private/gemma-reference.ids
+
+No generic chat template, remote model code, server or Python runtime in
+the AppImage. Actual processor parity, candidate inference, broader language
+coverage, quality, arbitrary-text safe prompt behavior and Vulkan testing
+are still unverified. Four synthetic references cannot establish quality.
