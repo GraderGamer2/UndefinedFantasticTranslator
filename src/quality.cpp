@@ -1,4 +1,5 @@
 #include "quality.hpp"
+#include "numeric_format.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <glib.h>
@@ -72,6 +73,70 @@ std::vector<std::string> numbers(std::string_view s) {
     std::sort(out.begin(),out.end());
     return out;
 }
+// Keep numeric punctuation only between digits. Do not interpret
+// date/time/range/identifier punctuation as a decimal/group separator.
+char numeric_separator(gunichar cp){
+    switch(cp){
+        case '.':case 0xff0e:return '.';
+        case ',':case 0xff0c:return ',';
+        case 0xa0:case 0x202f:return '~';
+        case 0x066b:return 'D';
+        case 0x066c:return 'G';
+        case ':':case 0xff1a:return ':';
+        case '/':case 0xff0f:return '/';
+        case '-':case 0x2212:case 0xff0d:return '-';
+        default:return 0;
+    }
+}
+char numeric_sign(gunichar cp){
+    if(cp=='-'||cp==0x2212||cp==0xff0d)return '-';
+    if(cp=='+'||cp==0xff0b)return '+';
+    return 0;
+}
+bool percent_mark(gunichar cp){return cp=='%'||cp==0x066a||cp==0xff05;}
+std::vector<std::string> localized_numbers(std::string_view text,std::string_view lang){
+    std::vector<std::string> out;
+    gunichar previous=0;
+    for(std::size_t pos=0;pos<text.size();){
+        auto cp=next(text,pos);
+        std::string token;
+        if(numeric_sign(cp)&&(previous==0||g_unichar_isspace(previous)||previous=='('||previous=='[')){
+            auto look=pos;
+            if(look<text.size()&&g_unichar_digit_value(next(text,look))>=0){
+                token+=numeric_sign(cp);cp=next(text,pos);
+            }
+        }
+        auto d=g_unichar_digit_value(cp);
+        if(d<0){previous=cp;continue;}
+        token+=static_cast<char>('0'+d);
+        previous=cp;
+        while(pos<text.size()){
+            auto look=pos;
+            auto c=next(text,look);
+            const auto value=g_unichar_digit_value(c);
+            if(value>=0){token+=static_cast<char>('0'+value);pos=look;previous=c;continue;}
+            const auto sep=numeric_separator(c);
+            auto after=look;
+            if(sep&&after<text.size()&&g_unichar_digit_value(next(text,after))>=0){
+                token+=sep;pos=look;previous=c;continue;
+            }
+            // Percentage spacing is allowed, but never merge across lines.
+            if(c==' '||c==0xa0||c==0x202f){
+                while(look<text.size()){
+                    auto p=look;const auto space=next(text,p);
+                    if(space!=' '&&space!=0xa0&&space!=0x202f)break;
+                    look=p;
+                }
+                if(look<text.size()){auto end=look;auto mark=next(text,end);
+                    if(percent_mark(mark)){token+='%';pos=end;previous=mark;}}
+            }else if(percent_mark(c)){token+='%';pos=look;previous=c;}
+            break;
+        }
+        out.push_back(numeric::canonical(token,lang));
+    }
+    std::sort(out.begin(),out.end());
+    return out;
+}
 Tokens acronyms(std::string_view s) {
     Tokens out;
     for(std::size_t pos=0;pos<s.size();){
@@ -141,18 +206,20 @@ std::size_t breaks(std::string_view s) {
     return n;
 }
 }
-Evidence compare(std::string_view src,std::string_view candidate) {
+Evidence compare(std::string_view src,std::string_view candidate,std::string_view source_lang,std::string_view target_lang) {
     if(!valid_utf8(src)||!valid_utf8(candidate))return {false,false,false,false,false};
     // Canonical normalization is for comparison only, never output rewriting.
     const auto a=nfc(src),b=nfc(candidate);
-    return {placeholders(src)==placeholders(candidate),numbers(src)==numbers(candidate),
+    const bool localized=numeric::known(source_lang)&&numeric::known(target_lang);
+    const bool equal_numbers=localized?localized_numbers(src,source_lang)==localized_numbers(candidate,target_lang):numbers(src)==numbers(candidate);
+    return {placeholders(src)==placeholders(candidate),equal_numbers,
             acronyms(a)==acronyms(b),breaks(src)==breaks(candidate),true};
 }
 std::vector<std::string> Evidence::warnings() const {
     std::vector<std::string> out;
     if(!valid_unicode){out.emplace_back("Invalid UTF-8; structural checks unavailable.");return out;}
     if(!placeholders)out.emplace_back("Template placeholders differ; check formatting tokens.");
-    if(!numbers)out.emplace_back("Decimal digit sequences or adjacent signs/percent marks differ; verify numeric values and locale formatting.");
+    if(!numbers)out.emplace_back("Numeric values, precision or formatting differ; verify numbers, signs, percentages and dates.");
     if(!acronyms)out.emplace_back("Uppercase Unicode letter sequences differ; verify acronyms, names and terminology.");
     if(!line_breaks)out.emplace_back("Line-break count differs; verify paragraph formatting.");
     return out;

@@ -16,6 +16,7 @@ using Glossary = std::vector<Term>;
 Glossary parse_glossary(std::string_view text);
 void validate_glossary(const Glossary&);
 std::vector<std::string> glossary_warnings(std::string_view source, std::string_view candidate, const Glossary&);
-Evidence compare(std::string_view source, std::string_view candidate);
+Evidence compare(std::string_view source, std::string_view candidate,
+                 std::string_view source_language={},std::string_view target_language={});
 bool valid_utf8(std::string_view text) noexcept;
 }

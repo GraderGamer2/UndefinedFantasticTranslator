@@ -130,7 +130,7 @@ int main(int argc,char** argv){
             try{
                 const auto output=model.translate(src[i]);
                 score.add(output,refs[i]);
-                if(!uft::quality::compare(src[i],output).warnings().empty())++flags;
+                if(!uft::quality::compare(src[i],output,"en","id").warnings().empty())++flags;
             }catch(const std::exception& e){
                 ++failures;
                 std::cerr<<"candidate row "<<i+1<<" failed: "<<e.what()<<'\n';

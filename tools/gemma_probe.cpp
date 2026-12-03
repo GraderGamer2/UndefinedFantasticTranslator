@@ -176,7 +176,7 @@ int main(int argc,char** argv){
         for(std::size_t i=0;i<prompts.size();++i){
             const auto text=generate(model.get(),safe_prompt(llama_model_get_vocab(model.get()),gc::cases[i]));
             score.add(text,gc::cases[i].reference);
-            if(!uft::quality::compare(gc::cases[i].text,text).warnings().empty())++flags;
+            if(!uft::quality::compare(gc::cases[i].text,text,gc::cases[i].source,gc::cases[i].target).warnings().empty())++flags;
         }
         const auto finished=std::chrono::steady_clock::now();
         std::cout<<"gemma_candidate_rows="<<score.segments()<<'/'<<prompts.size()

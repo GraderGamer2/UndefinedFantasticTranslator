@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Language-sensitive decimal verification (unreleased)
+
+- Build #21 passed all 14 native regressions, TranslateGemma probe compilation, NLLB smoke and packaging; artifact 15686969429 (21,835,640 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47040320223 . Actual TranslateGemma weights and parity remain unverified.
+- Compare strict decimal/grouping syntax under explicit source/target language-default profiles with exact strings, no floating-point loss. Unicode digits, fullwidth punctuation, adjacent signs, Arabic symbols and spaced percentages; preserve leading/fractional zeros. Opaque punctuation-bearing strings for date/time/range/malformed formats. Conservative limitations: no full locale database, scientific notation, spelled numbers, reordered associations or semantic guarantee.
+- Wire language-aware checks through single/hybrid controller and benchmark probes; retain existing two-argument digit-run API for unspecified languages. Numeric regressions prevent placeholder-based hybrid promotion. No output rewriting, extra inference or runtime dependencies. New structural-flag counts are not directly comparable to older runs. All 20 standalone numeric-format cases passed locally with GCC 14.2/C++23/O3/Zen 3/LTO; exact tested header/test blob hashes matched. GLib development headers unavailable locally; integrated scanner/controller/benchmark tests pending.
+
 ## 2026-12-03 — TranslateGemma candidate admission gate (unreleased)
 
 - Build #20 passed integrated HY-MT long-document compilation, all regressions and NLLB smoke; artifact 15687058183 (21,835,638 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47039353549 . Real licensed HY-MT inference remains pending.

@@ -50,7 +50,13 @@ int main(){
         r.glossary.clear();
         l.answer="NASA {name} 24";
         a=c.translate(r);require(a.primary_engine=="NMT"&&a.alternative==l.answer);
-        l.answer="NASA {name} 23";
+        // A placeholder fix must not hide a decimal/grouping value change.
+        r.text="NASA {name} 1,234.50";
+        n.answer="NASA 1.234,50";l.answer="NASA {name} 1,234.50";
+        a=c.translate(r);require(a.primary_engine=="NMT");
+        l.answer="NASA {name} 1.234,50";
+        a=c.translate(r);require(a.primary_engine=="LLM");
+        r.text="NASA {name} 23";n.answer="NASA 23";l.answer="NASA {name} 23";
         l.error="missing model";a=c.translate(r);require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative.empty()&&!a.warnings.empty());
         n.error="missing model";a=c.translate(r);require(!a.error.empty()&&a.text.empty());
         n.error.clear();l.error.clear();n.cancel=true;const auto before=l.calls;

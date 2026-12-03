@@ -128,7 +128,7 @@ int main(int argc,char** argv){
             latency.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
             if(out.cancelled||!out.error.empty()||out.text.empty()){++failed;continue;}
             primary.add(out.text,refs[i]);
-            const auto structural=quality::compare(r.text,out.text);
+            const auto structural=quality::compare(r.text,out.text,r.source,r.target);
             if(!structural.numbers||!structural.acronyms||!structural.placeholders||!structural.line_breaks)++flagged;
             if(out.primary_engine=="NMT")++nmt_selected;
             if(out.primary_engine=="LLM")++llm_selected;

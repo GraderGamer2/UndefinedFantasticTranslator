@@ -39,7 +39,7 @@ Result run_candidate(Engine& engine,const Request& r,std::stop_token stop,const 
 }
 void append_checks(Result& r,const Request& request) {
     if(!usable(r))return;
-    auto warnings=quality::compare(request.text,r.text).warnings();
+    auto warnings=quality::compare(request.text,r.text,request.source,request.target).warnings();
     r.warnings.insert(r.warnings.end(),warnings.begin(),warnings.end());
     auto terms=quality::glossary_warnings(request.text,r.text,request.glossary);
     r.warnings.insert(r.warnings.end(),terms.begin(),terms.end());
@@ -70,7 +70,7 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
         append_checks(out,request);
         return out;
     }
-    const auto qa=quality::compare(request.text,a.text),qb=quality::compare(request.text,b.text);
+    const auto qa=quality::compare(request.text,a.text,request.source,request.target),qb=quality::compare(request.text,b.text,request.source,request.target);
     // Only promote a placeholder-preserving candidate if no other detected
     // structural property regresses. This is not semantic ranking.
     const bool prefer_llm=!qa.placeholders && qb.placeholders &&
