@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Offline reference-based evaluation (unreleased)
+
+- Verified build #7 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47021837448): hybrid preview compiled, regression tests and NLLB real-model smoke passed, AppImage packaged. Actual HY-MT and hybrid inference remain unverified.
+- Added native Unicode corpus chrF2 metric with per-segment clipped n-gram counts, whitespace removal, case sensitivity, effective order and beta 2. No semantic confidence claim. Added strict UTF-8 and metric regression cases; cross-checked the effective-order formula and zero-reference-order handling against SacreBLEU's upstream implementation. Local GCC 14.2 C++23/O3/Zen 3/LTO metric tests passed. Full executable and SacreBLEU parity tests remain pending.
+- Added optional development benchmark executable for aligned source/reference text and all three modes. Reports coverage, incomplete hybrid failures, paired scores, structural flags, latency and process peak RSS; no persistent report or automatic networking. Not bundled in AppImage.
+- Added five project-authored English/Indonesian smoke rows and FLORES+ evaluation protocol. CI opt-in NLLB smoke now exercises benchmark path, with no arbitrary quality threshold. No new measured model quality claimed; external reference alignment, SacreBLEU parity, BLEU/COMET/human assessment and device benchmarks pending.
+
 ## 2026-12-03 — Hybrid candidate comparison preview (unreleased)
 
 - Implemented independent NMT and LLM requests with shared original input, explicit language intersection, sequential one-engine residency and forced unload after each hybrid candidate. Both raw outputs are exposed in the GTK frontend; no automatic LLM post-editing.

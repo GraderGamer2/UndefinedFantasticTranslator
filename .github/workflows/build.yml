@@ -11,6 +11,8 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'tools/**'
+      - 'benchmarks/**'
       - 'scripts/**'
       - 'packaging/**'
       - 'CMakeLists.txt'
@@ -67,7 +69,7 @@ jobs:
           git -C "$RUNNER_TEMP/llama" fetch --depth=1 origin "$LLAMA_REV"
           git -C "$RUNNER_TEMP/llama" checkout --detach FETCH_HEAD
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DUFT_LLM=ON -DUFT_MODELS=ON -DUFT_LLAMA_SOURCE_DIR="$RUNNER_TEMP/llama" -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DUFT_LLM=ON -DUFT_MODELS=ON -DUFT_BENCHMARK=ON -DUFT_LLAMA_SOURCE_DIR="$RUNNER_TEMP/llama" -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Compile
         run: cmake --build build --parallel 2
       - name: Test core and missing-model handling
@@ -79,6 +81,7 @@ jobs:
           mkdir -m 700 "$HOME"
           bash scripts/fetch-test-model.sh --accept-noncommercial-license
           ./build/uft_nmt_smoke "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
+          ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/smoke.en.txt benchmarks/smoke.id.txt 2 Q4_K_M 0
       - name: Package preview AppImage
         run: UFT_LLAMA_LICENSE="$RUNNER_TEMP/llama/LICENSE" bash scripts/package-appimage.sh build "$CT2_PREFIX"
       - name: Upload compiled preview

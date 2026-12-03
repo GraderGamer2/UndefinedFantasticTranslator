@@ -1,0 +1,157 @@
+#include "core.hpp"
+#include "evaluation.hpp"
+#include "model_catalog.hpp"
+#include "quality.hpp"
+#ifdef UFT_HAVE_NMT
+#include "nmt.hpp"
+#endif
+#ifdef UFT_HAVE_LLM
+#include "llm.hpp"
+#endif
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <sys/file.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+namespace {
+using namespace uft;
+using evaluation::Chrf;
+namespace fs=std::filesystem;
+struct Lock {
+    int fd=-1;
+    explicit Lock(const fs::path& p){
+        fd=::open(p.c_str(),O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
+        struct stat s{};
+        if(fd<0||::fstat(fd,&s)!=0||!S_ISREG(s.st_mode)||s.st_uid!=::geteuid()||
+           s.st_nlink!=1||(s.st_mode&0077)||::flock(fd,LOCK_EX|LOCK_NB)!=0){
+            if(fd>=0)::close(fd);
+            throw std::runtime_error("Application storage is locked or unsafe; close the GUI first.");
+        }
+    }
+    ~Lock(){::close(fd);}
+    Lock(const Lock&)=delete;
+    Lock& operator=(const Lock&)=delete;
+};
+int integer(std::string_view s,int lo,int hi){
+    int v=0;const auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),v);
+    if(e!=std::errc{}||p!=s.data()+s.size()||v<lo||v>hi)throw std::runtime_error("Invalid thread or GPU layer count.");
+    return v;
+}
+std::vector<std::string> lines(const fs::path& p){
+    if(!fs::is_regular_file(p))throw std::runtime_error("Evaluation input must be a regular file.");
+    std::ifstream f(p,std::ios::binary);
+    if(!f)throw std::runtime_error("Cannot open aligned evaluation file.");
+    std::vector<std::string> result;
+    std::string line;
+    std::size_t bytes=0;
+    // Bounded streaming input, including files that change while reading.
+    for(char c;f.get(c);){
+        if(++bytes>8*1024*1024)throw std::runtime_error("Evaluation file exceeds 8 MiB.");
+        if(c=='\n'){
+            if(!line.empty()&&line.back()=='\r')line.pop_back();
+            result.push_back(std::move(line));line.clear();
+            if(result.size()>10000)throw std::runtime_error("Too many evaluation rows.");
+        }else{
+            if(line.size()>=128*1024)throw std::runtime_error("Evaluation line exceeds 128 KiB.");
+            line+=c;
+        }
+    }
+    if(f.bad()||!f.eof())throw std::runtime_error("Evaluation file read failed.");
+    if(!line.empty()){if(line.back()=='\r')line.pop_back();result.push_back(std::move(line));}
+    if(result.empty()||result.size()>10000)throw std::runtime_error("Invalid evaluation row count.");
+    return result;
+}
+bool supports(const Engine* engine,const Request& r){
+    if(!engine)return false;
+    const auto caps=engine->capabilities();
+    return std::find(caps.languages.begin(),caps.languages.end(),r.source)!=caps.languages.end()&&
+           std::find(caps.languages.begin(),caps.languages.end(),r.target)!=caps.languages.end();
+}
+void print_score(const char* name,const Chrf& score,std::size_t total){
+    std::cout<<name<<"_rows="<<score.segments()<<'/'<<total<<'\n';
+    if(score.segments()==total)std::cout<<name<<"_chrf2="<<score.score()<<'\n';
+    else if(score.segments())std::cout<<name<<"_partial_chrf2_not_comparable="<<score.score()<<'\n';
+    else std::cout<<name<<"_chrf2=NA\n";
+}
+}
+int main(int argc,char** argv){
+    ::umask(0077);
+    try{
+        if(argc!=10||std::string_view(argv[1])!="--accept-model-terms"){
+            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS\n";
+            return 2;
+        }
+        Request r;
+        const std::string_view mode=argv[2];
+        if(mode=="nmt")r.mode=Mode::nmt;else if(mode=="llm")r.mode=Mode::llm;else if(mode=="hybrid")r.mode=Mode::hybrid;else throw std::runtime_error("Unknown evaluation mode.");
+        r.source=argv[3];r.target=argv[4];r.resources.cpu_threads=integer(argv[7],1,16);
+        r.resources.llm_quant=argv[8];r.resources.gpu_layers=integer(argv[9],0,16);
+        if(r.source==r.target||!hymt::model(r.resources.llm_quant))throw std::runtime_error("Invalid language pair or quantization.");
+        if(r.mode==Mode::nmt&&r.resources.gpu_layers!=0)throw std::runtime_error("NMT is CPU-only.");
+        auto source=lines(argv[5]),refs=lines(argv[6]);
+        if(source.size()!=refs.size())throw std::runtime_error("Source and reference row counts differ.");
+        // Validate all rows before any model loading.
+        for(std::size_t i=0;i<source.size();++i){Chrf check;check.add("",source[i]);check.add("",refs[i]);}
+        const char* home=std::getenv("HOME");if(!home)throw std::runtime_error("HOME is required.");
+        Storage storage(home);storage.redirect_caches();Lock lock(storage.root()/"State/instance.lock");
+        std::unique_ptr<Engine> nmt,llm;
+#ifdef UFT_HAVE_NMT
+        nmt=std::make_unique<NllbEngine>(catalog::installed(storage.root(),0));
+#endif
+#ifdef UFT_HAVE_LLM
+        llm=std::make_unique<HyMtEngine>(storage.root()/"Models/LLM");
+#endif
+        if((r.mode!=Mode::llm&&!supports(nmt.get(),r))||(r.mode!=Mode::nmt&&!supports(llm.get(),r)))
+            throw std::runtime_error("Selected engine(s) do not support this language pair.");
+        Controller controller(nmt.get(),llm.get());
+        Chrf primary,nmt_paired,llm_paired;
+        std::vector<double> latency;
+        std::size_t failed=0,flagged=0,incomplete=0,nmt_selected=0,llm_selected=0;
+        for(std::size_t i=0;i<source.size();++i){
+            r.text=source[i];
+            const auto start=std::chrono::steady_clock::now();
+            auto out=controller.translate(r);
+            latency.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+            if(out.cancelled||!out.error.empty()||out.text.empty()){++failed;continue;}
+            primary.add(out.text,refs[i]);
+            const auto structural=quality::compare(r.text,out.text);
+            if(!structural.numbers||!structural.acronyms||!structural.placeholders||!structural.line_breaks)++flagged;
+            if(out.primary_engine=="NMT")++nmt_selected;
+            if(out.primary_engine=="LLM")++llm_selected;
+            if(r.mode==Mode::hybrid){
+                if(out.alternative.empty()){++incomplete;continue;}
+                nmt_paired.add(out.primary_engine=="NMT"?out.text:out.alternative,refs[i]);
+                llm_paired.add(out.primary_engine=="LLM"?out.text:out.alternative,refs[i]);
+            }
+        }
+        if(nmt)nmt->unload();
+        if(llm)llm->unload();
+        const auto first=latency.front();
+        std::sort(latency.begin(),latency.end());
+        double total_ms=0;for(auto ms:latency)total_ms+=ms;
+        const auto mid=latency.size()/2;
+        const double median=latency.size()%2?latency[mid]:(latency[mid-1]+latency[mid])*0.5;
+        struct rusage usage{};
+        std::cout<<std::fixed<<std::setprecision(3)
+                 <<"metric=uft-chrf2-v1|char:6|beta:2|case:mixed|space:no|effective:yes|refs:1\n"
+                 <<"mode="<<mode<<"\nsource="<<r.source<<"\ntarget="<<r.target
+                 <<"\nthreads="<<r.resources.cpu_threads<<"\nquant="<<r.resources.llm_quant
+                 <<"\ngpu_layers_requested="<<r.resources.gpu_layers<<"\nrows="<<source.size()
+                 <<"\nfailed="<<failed<<"\nincomplete_hybrid="<<incomplete<<"\nstructural_flags="<<flagged
+                 <<"\nnmt_selected="<<nmt_selected<<"\nllm_selected="<<llm_selected
+                 <<"\nfirst_request_ms="<<first<<"\nmedian_request_ms="<<median<<"\ntotal_request_ms="<<total_ms<<'\n';
+        if(::getrusage(RUSAGE_SELF,&usage)==0)std::cout<<"process_peak_rss_kib="<<usage.ru_maxrss<<'\n';
+        print_score("primary",primary,source.size());
+        if(r.mode==Mode::hybrid){print_score("paired_nmt",nmt_paired,source.size());print_score("paired_llm",llm_paired,source.size());}
+        return failed||incomplete?1:0;
+    }catch(const std::exception& e){std::cerr<<"Benchmark failed: "<<e.what()<<'\n';return 2;}
+}

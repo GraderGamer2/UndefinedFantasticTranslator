@@ -36,15 +36,18 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
 ## Phase 5 — Hybrid
-- [x] Implement independent sequential candidates, raw alternative view, deterministic literal placeholder preference, NMT baseline otherwise, explicit one-engine fallback, cancellation and advisory ASCII number/acronym/line-break checks; local headless hybrid tests passed (exact staged hashes verified), integrated CI pending.
+- [x] Implement independent sequential candidates, raw alternative view, deterministic literal placeholder preference, NMT baseline otherwise, explicit one-engine fallback, cancellation and advisory ASCII number/acronym/line-break checks; local headless hybrid tests passed (exact staged hashes verified), build #7 compiled and passed regression tests; real dual-model testing pending.
 - [ ] Full multilingual terminology/glossary, name/number normalization and semantic checks; validate hybrid against references. Current heuristics are limited and do not estimate meaning.
 - [ ] Validate model-specific post-edit capability; add selection/quality estimation only with evidence.
 - [ ] Evaluate back-translation and semantic similarity without treating them as correctness proof.
 
 ## Phase 6 — Evaluation
-- [ ] FLORES/WMT or suitable verified datasets; multiple directions including English, Indonesian, Japanese, German and Norwegian.
-- [ ] chrF/BLEU and appropriate COMET/human error assessment, regression fixtures for ambiguity, idioms, long text, technical terms, names, numbers and formatting.
-- [ ] Compare NMT, LLM and hybrid. No fabricated confidence scores or benchmarks.
+- [x] Document FLORES+ aligned evaluation protocol and multilingual directions; five project-authored smoke rows only.
+- [ ] Acquire pinned external reference data with attribution, verify alignment and run substantive multilingual benchmarks.
+- [x] Native corpus Unicode chrF2 metric, local regression tests and offline benchmark CLI; integrated CI pending.
+- [ ] Cross-check metric against SacreBLEU, BLEU/COMET/human error assessment, broader regression fixtures for ambiguity, idioms, long text, terminology, names, numbers and formatting.
+- [x] Benchmark supports all three modes, paired candidate scores, partial-coverage warnings and request latency/process peak RSS.
+- [ ] Run and compare measured NMT, LLM and hybrid on real aligned references and target hardware. No fabricated confidence scores or benchmarks.
 
 ## Phase 7 — Performance and privacy
 - [ ] Measure CPU/GPU use, bandwidth, memory pressure, model retention, cancellation and true idle on Ryzen 7735HS/Radeon 680M.
@@ -53,7 +56,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); hybrid preview pending.
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes).
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
 - [ ] Build #5 dual-engine packaging verified; complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.
