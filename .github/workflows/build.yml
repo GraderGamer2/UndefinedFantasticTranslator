@@ -76,6 +76,11 @@ jobs:
         run: python3 -B tests/test_export_flores.py
       - name: Test core and missing-model handling
         run: ctest --test-dir build --output-on-failure --verbose
+      - name: Registered online search smoke (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[search-smoke]')
+        timeout-minutes: 2
+        continue-on-error: true
+        run: ./build/uft_search_smoke --allow-network
       - name: Headless startup diagnostic
         run: |
           export HOME="$RUNNER_TEMP/uft-startup-home"
@@ -92,6 +97,13 @@ jobs:
           ./build/uft_nmt_smoke "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
           ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/smoke.en.txt benchmarks/smoke.id.txt 2 Q4_K_M 0
           if [[ "$UFT_REPEATABILITY" == 1 ]]; then bash scripts/check-nmt-repeatability.sh build/uft_benchmark; fi
+      - name: Extended synthetic reference diagnostic (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[extended-eval]') && contains(github.event.head_commit.message, '[nmt-smoke]')
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          export HOME="$RUNNER_TEMP/uft-smoke-home"
+          ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/extended.en.txt benchmarks/extended.id.txt 2 Q4_K_M 0
       - name: Marian runtime and model manager smoke (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[marian-runtime]')
         timeout-minutes: 10

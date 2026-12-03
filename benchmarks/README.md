@@ -105,3 +105,7 @@ Run https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47
 | CT2 and oneDNN AVX2 caps B, 2 threads | 83.613 | B |
 
 A = a8ec76cc87702920c9038c7aad46a826d6ed7a4cc1c6cc9963ff6e13f604e8e3; B = ab920baec80e78ed0a450b5397717f2a4f6e54f912ffcb0df5dd963e3d1a5c5e. This reproduces the historical score pair by changing the combined ISA settings on a single host. It does not isolate CT2 vs oneDNN, prove all earlier score differences have the same cause, establish representative accuracy, or measure Ryzen 7735HS. No production ISA override. Use consistent hardware, model, backend and fixture fingerprints for optimization comparisons.
+
+## Extended project-authored illustrative fixtures
+
+`extended.en.txt` and `extended.id.txt` contain 12 aligned synthetic rows covering bank ambiguity, negation scope, privacy, localized decimal values, dates/times, technical acronyms, literal placeholders, temporal ordering, concessive clauses, idiom, postponement and quantifier scope. Reference translations are project-authored single examples, not a professionally adjudicated corpus. Run the existing benchmark with these files; scores are separate from the five-row smoke and do not prove semantic preservation. CI opt-in [extended-eval] uses the existing downloaded NLLB fixture, reports coverage and structural flags, and is diagnostic/non-blocking. No new model download. Actual execution pending.

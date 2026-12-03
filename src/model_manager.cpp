@@ -2,6 +2,8 @@
 #include "model_catalog.hpp"
 #include "http_range.hpp"
 #include "asset_reader.hpp"
+#include "search_pagination.hpp"
+#include <chrono>
 #include <curl/curl.h>
 #include <glib.h>
 #include <nlohmann/json.hpp>
@@ -250,31 +252,71 @@ bool verify_install(const fs::path& root,size_t index,std::stop_token stop) {
 }
 Result ModelManager::search(std::string query,std::stop_token stop) const {
     return guarded(stop,[&]{
-        if(query.empty()||query.size()>128)return fail("Enter a search term (1–128 bytes).");
+        if(query.empty()||query.size()>128||query.find_first_not_of(" \t\r\n")==std::string::npos||
+           !g_utf8_validate(query.data(),static_cast<gssize>(query.size()),nullptr))
+            return fail("Enter a valid search term (1–128 UTF-8 bytes).");
         auto c=https("https://huggingface.co/api/models",stop);
         std::unique_ptr<char,decltype(&curl_free)> escaped(curl_easy_escape(c.get(),query.c_str(),static_cast<int>(query.size())),curl_free);
         if(!escaped)throw std::runtime_error("Cannot encode search term.");
-        const auto endpoint="https://huggingface.co/api/models?limit=100&search="+std::string(escaped.get());
-        option(c.get(),CURLOPT_URL,endpoint.c_str());
+        std::string endpoint=std::string(search_pagination::endpoint)+"limit=100&search="+escaped.get();
         option(c.get(),CURLOPT_FOLLOWLOCATION,0L);
-        option(c.get(),CURLOPT_TIMEOUT,30L);
         std::string json;
         option(c.get(),CURLOPT_WRITEFUNCTION,&write_json);
         option(c.get(),CURLOPT_WRITEDATA,&json);
-        transfer(c.get(),stop);
-        const auto parsed=nlohmann::json::parse(json,nullptr,false);
-        if(!parsed.is_array())return fail("Invalid Hugging Face response.");
-        bool nllb=false,hy=false,marian=false;
-        for(const auto& item:parsed){
-            if(!item.is_object()||!item.contains("id")||!item["id"].is_string())continue;
-            const auto& id=item["id"].get_ref<const std::string&>();
-            nllb|=id==catalog::nllb_repo; hy|=id==catalog::hymt_repo;marian|=id==catalog::marian_repo;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+        std::array<std::string,search_pagination::max_pages> visited;
+        bool nllb=false,hy=false,marian=false,complete=false;
+        unsigned pages=0;
+        std::string reason;
+        for(unsigned i=0;i<search_pagination::max_pages;++i){
+            check(stop);
+            const auto left=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-std::chrono::steady_clock::now()).count();
+            if(left<=0){reason="overall time budget reached";break;}
+            if(std::find(visited.begin(),visited.begin()+i,endpoint)!=visited.begin()+i){
+                reason="repeated pagination URL";break;
+            }
+            visited[i]=endpoint;
+            option(c.get(),CURLOPT_URL,endpoint.c_str());
+            option(c.get(),CURLOPT_TIMEOUT_MS,static_cast<long>(left));
+            json.clear();
+            try{transfer(c.get(),stop);}
+            catch(const Cancelled&){throw;}
+            catch(const std::exception&){
+                if(!pages)throw;
+                reason="later page request failed";break;
+            }
+            const auto parsed=nlohmann::json::parse(json,nullptr,false);
+            if(!parsed.is_array()||parsed.size()>100){
+                if(!pages)return fail("Invalid or oversized Hugging Face search response.");
+                reason="invalid later page";break;
+            }
+            ++pages;
+            for(const auto& item:parsed){
+                check(stop);
+                if(!item.is_object()||!item.contains("id")||!item["id"].is_string())continue;
+                const auto& id=item["id"].get_ref<const std::string&>();
+                nllb|=id==catalog::nllb_repo;hy|=id==catalog::hymt_repo;marian|=id==catalog::marian_repo;
+            }
+            if(nllb&&hy&&marian){complete=true;break;} // entire registered repository set found
+            struct curl_header* header=nullptr;
+            const auto code=curl_easy_header(c.get(),"Link",0,CURLH_HEADER,-1,&header);
+            if(code==CURLHE_MISSING){complete=true;break;}
+            if(code!=CURLHE_OK||!header||!header->value||header->amount!=1){
+                reason="unsupported pagination header";break;
+            }
+            const auto link=search_pagination::parse(header->value);
+            if(link.state==search_pagination::State::end){complete=true;break;}
+            if(link.state!=search_pagination::State::next){reason="unsafe or unsupported pagination link";break;}
+            endpoint=std::string(link.url);
         }
-        std::string text="Approved repository matches (first 100 results): ";
+        check(stop);
+        std::string text="Registered repository matches ("+std::to_string(pages)+" page(s)): ";
         if(nllb)text+="NLLB-200 INT8. ";
         if(hy)text+="HY-MT1.5 Q4/Q6/Q8. ";
         if(marian)text+="OPUS-MT English to Indonesian INT8 (experimental). ";
-        if(!nllb&&!hy&&!marian)text+="None. Try nllb-200-distilled-600M, HY-MT1.5 or opus-mt-en-id.";
+        if(!nllb&&!hy&&!marian)text+="None found. ";
+        if(!complete)text+="Search incomplete: "+(reason.empty()?std::string("five-page cap reached"):reason)+". More matches may exist.";
+        else text+="Only exact registered repositories are shown.";
         return ok(std::move(text));
     });
 }

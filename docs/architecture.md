@@ -131,3 +131,7 @@ GUI and benchmark share a RAII nonblocking exclusive lock on the private State/i
 ## Offline catalog filtering
 
 A bounded local catalog filter returns stable registered indices rather than treating filtered GtkDropDown positions as model IDs. Family, ASCII search words across labels/repository names and optional directional language compatibility are evaluated without disk hashing or network. Auto is potential compatibility only. Rebuilding the dropdown preserves the exact prior model if visible; otherwise selection becomes invalid, and model operations reject it. Explicit confirmation is cleared on list changes. Online search remains an independent user-initiated bounded operation. No inferred model compatibility from remote task tags. Actual desktop behavior requires verification.
+
+## Bounded online pagination
+
+The explicit model-list request reuses one curl handle, limits each JSON response to 2 MiB and 100 rows, enforces a common 30-second transfer deadline and at most five pages. A deliberately narrow Link parser accepts only quoted next/prev/first/last relations, with exact HTTPS Hugging Face model-list endpoint validation for next. Unsupported syntax, repeated URLs or later-page failures return known registered matches with incomplete status. No redirects, no untrusted model registration. References: https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/utils/_pagination.py and https://curl.se/libcurl/c/curl_easy_header.html . Actual multi-page live behavior pending.

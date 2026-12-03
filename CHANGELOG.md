@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Bounded online model discovery and extended reference fixtures (unreleased)
+
+- Build #26 passed 18 native tests, startup diagnostic, NLLB smoke (chrF2 86.501) and packaging; artifact 15691229038 (21,858,118 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47049204030 .
+- Follow restricted Hub Link pagination only to the exact HTTPS model-list endpoint; no redirects, up to five pages of 100 rows, 2 MiB per page and a common 30-second transfer budget. Detect repeated URLs, unsupported headers and later-page failures; explicitly disclose incomplete search. Deduplicate exact allowlisted repository matches and stop once all are found. No new model admission or background networking.
+- Add standalone pagination parser contract tests (all 20 assertions passed locally with GCC 14.2/C++23/O3/Zen 3/LTO; both exact staged hashes matched) and nonblocking opt-in live exact-repository search smoke. Actual multi-page online behavior pending.
+- Add twelve project-authored English/Indonesian aligned reference rows for ambiguity, negation, localized numeric values, technical language, placeholders, idiom and temporal semantics. Opt-in diagnostic reuses existing NLLB fixture, no additional weights. No representative quality claim; integrated compile and actual expanded evaluation pending.
+
+
 ## 2026-12-03 — Offline catalog filters and reproducibility findings (unreleased)
 
 - Build #25 passed 17 native regression tests, headless startup and real NLLB smoke; artifact 15691301504 (21,841,246 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47047230638 . On a single Xeon 6975P-C runner, exact fingerprints matched across default two-thread repetitions and one thread (chrF2 86.501); both combined CT2/oneDNN AVX2-capped repetitions matched one another but differed from default (83.613). This reproduces both historic scores; individual backend attribution and Ryzen results remain unverified. No inference parameter change.
