@@ -1,0 +1,9 @@
+/build/
+/build-*/
+/AppDir/
+/*.AppImage
+/compile_commands.json
+/CMakeUserPresets.json
+*.gguf
+*.safetensors
+*.part
