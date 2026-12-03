@@ -222,11 +222,12 @@ size_t write_json(char* data,size_t size,size_t count,void* ptr) noexcept {
 }
 bool verify_install(const fs::path& root,size_t index,std::stop_token stop) {
     const auto dest=catalog::installed(root,index);
-    if(index==0) {
+    if(catalog::directory_model(index)) {
+        const auto assets=catalog::directory_assets(index);
         if(!fs::is_directory(fs::symlink_status(dest)))return false;
         for(const auto& item:fs::directory_iterator(dest))
-            if(std::none_of(catalog::nllb_assets.begin(),catalog::nllb_assets.end(),[&](const auto& a){return item.path().filename()==a.name;}))return false;
-        for(const auto& a:catalog::nllb_assets)
+            if(std::none_of(assets.begin(),assets.end(),[&](const auto& a){return item.path().filename()==a.name;}))return false;
+        for(const auto& a:assets)
             if(!verify_file(dest/a.name,a.sha,a.size,a.size,stop))return false;
         return true;
     }
@@ -250,16 +251,17 @@ Result ModelManager::search(std::string query,std::stop_token stop) const {
         transfer(c.get(),stop);
         const auto parsed=nlohmann::json::parse(json,nullptr,false);
         if(!parsed.is_array())return fail("Invalid Hugging Face response.");
-        bool nllb=false,hy=false;
+        bool nllb=false,hy=false,marian=false;
         for(const auto& item:parsed){
             if(!item.is_object()||!item.contains("id")||!item["id"].is_string())continue;
             const auto& id=item["id"].get_ref<const std::string&>();
-            nllb|=id==catalog::nllb_repo; hy|=id==catalog::hymt_repo;
+            nllb|=id==catalog::nllb_repo; hy|=id==catalog::hymt_repo;marian|=id==catalog::marian_repo;
         }
         std::string text="Approved repository matches (first 100 results): ";
         if(nllb)text+="NLLB-200 INT8. ";
         if(hy)text+="HY-MT1.5 Q4/Q6/Q8. ";
-        if(!nllb&&!hy)text+="None. Try nllb-200-distilled-600M or HY-MT1.5.";
+        if(marian)text+="OPUS-MT English to Indonesian INT8 (experimental). ";
+        if(!nllb&&!hy&&!marian)text+="None. Try nllb-200-distilled-600M, HY-MT1.5 or opus-mt-en-id.";
         return ok(std::move(text));
     });
 }
@@ -283,18 +285,21 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
             if(verify_install(root_,index,stop))return ok("Already installed and verified.");
             return fail("Existing model entry is invalid; remove it before downloading.");
         }
-        if(index==0) {
-            const auto stage=dest.parent_path()/".uft-nllb-partial";
+        if(catalog::directory_model(index)) {
+            const auto assets=catalog::directory_assets(index);
+            const auto repo=index==0?catalog::nllb_repo:catalog::marian_repo;
+            const auto rev=index==0?catalog::nllb_rev:catalog::marian_rev;
+            const auto stage=dest.parent_path()/(index==0?".uft-nllb-partial":".uft-marian-partial");
             private_dir(stage,true);
             for(const auto& item:fs::directory_iterator(stage))
-                if(std::none_of(catalog::nllb_assets.begin(),catalog::nllb_assets.end(),[&](const auto& a){return item.path().filename()==a.name;}))
+                if(std::none_of(assets.begin(),assets.end(),[&](const auto& a){return item.path().filename()==a.name;}))
                     throw std::runtime_error("Unexpected file in staging directory.");
             std::uintmax_t total=0,done=0;
-            for(const auto& a:catalog::nllb_assets)total+=a.size;
-            for(const auto& a:catalog::nllb_assets) {
+            for(const auto& a:assets)total+=a.size;
+            for(const auto& a:assets) {
                 check(stop);
                 const Progress report=[&](double f){if(progress)progress((done+f*a.size)/total);};
-                download_file(stage/a.name,url(catalog::nllb_repo,catalog::nllb_rev,a.name),a.sha,a.size,a.size,stop,report);
+                download_file(stage/a.name,url(repo,rev,a.name),a.sha,a.size,a.size,stop,report);
                 done+=a.size;
             }
             check(stop); publish(stage,dest);
@@ -312,7 +317,7 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
 }
 Result ModelManager::import_gguf(size_t index,const fs::path& source,bool accepted,std::stop_token stop,const Progress& progress) const {
     return guarded(stop,[&]{
-        if(index==0||!catalog::valid(index)||!accepted)
+        if(!catalog::gguf(index)||!accepted)
             return fail("Select a registered GGUF variant and accept its model terms first.");
         verify_root(root_);Lock lock(root_);
         const auto dest=catalog::installed(root_,index);
@@ -359,14 +364,15 @@ Result ModelManager::remove(size_t index,std::stop_token stop) const {
         if(!catalog::valid(index))return fail("Invalid model selection.");
         verify_root(root_); Lock lock(root_);
         const auto dest=catalog::installed(root_,index);
+        const auto assets=catalog::directory_assets(index);
         const auto remove_known_dir=[&](const fs::path& dir){
             if(!exists_entry(dir))return;
             private_dir(dir);
             for(const auto& item:fs::directory_iterator(dir)){
-                if(std::none_of(catalog::nllb_assets.begin(),catalog::nllb_assets.end(),[&](const auto& a){return item.path().filename()==a.name;}) ||
+                if(std::none_of(assets.begin(),assets.end(),[&](const auto& a){return item.path().filename()==a.name;}) ||
                    !fs::is_regular_file(item.symlink_status()))throw std::runtime_error("Unexpected entry; refusing recursive deletion.");
             }
-            for(const auto& a:catalog::nllb_assets)fs::remove(dir/a.name);
+            for(const auto& a:assets)fs::remove(dir/a.name);
             fs::remove(dir);
         };
         const auto remove_file=[](const fs::path& p){
@@ -375,7 +381,7 @@ Result ModelManager::remove(size_t index,std::stop_token stop) const {
             fs::remove(p);
         };
         check(stop);
-        if(index==0){remove_known_dir(dest);remove_known_dir(dest.parent_path()/".uft-nllb-partial");}
+        if(catalog::directory_model(index)){remove_known_dir(dest);remove_known_dir(dest.parent_path()/(index==0?".uft-nllb-partial":".uft-marian-partial"));}
         else{remove_file(dest);remove_file(dest.parent_path()/("."+std::string(hymt::models[index-1].filename)+".partial"));}
         return ok("Selected model and its partial download removed.");
     });

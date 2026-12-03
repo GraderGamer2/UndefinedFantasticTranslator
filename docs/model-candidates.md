@@ -116,3 +116,5 @@ candidate passed integrity and native inference gates; upstream
 normalization/tokenization parity, substantive reference evaluation,
 runtime adapter selection/manager integration and reverse direction
 remain pending.
+
+Runtime preview: the exact build #15 manifest is now registered for explicit experimental English→Indonesian use. The adapter and native download/verify/remove path require new CI verification. This does not assert upstream parity or representative quality; NLLB remains default.

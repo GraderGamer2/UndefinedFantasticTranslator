@@ -82,6 +82,10 @@ jobs:
           bash scripts/fetch-test-model.sh --accept-noncommercial-license
           ./build/uft_nmt_smoke "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
           ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/smoke.en.txt benchmarks/smoke.id.txt 2 Q4_K_M 0
+      - name: Marian runtime and model manager smoke (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[marian-runtime]')
+        timeout-minutes: 10
+        run: ./build/uft_marian_runtime_smoke --accept-model-terms
       - name: Experimental Marian candidate admission probe
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[marian-probe]')
         continue-on-error: true

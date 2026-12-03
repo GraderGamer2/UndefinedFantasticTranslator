@@ -119,6 +119,11 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
             return result;
         }catch(const std::exception&){return stop.stop_requested()?cancelled():failure("Language detection failed. Select the source explicitly.");}
     }
+    if(r.mode!=Mode::llm){
+        if(r.resources.nmt_model!=NmtModel::nllb&&r.resources.nmt_model!=NmtModel::marian_en_id)return failure("Unknown NMT model.");
+        if(r.resources.nmt_model==NmtModel::marian_en_id&&(r.source!="en"||r.target!="id"))
+            return failure("Selected OPUS-MT model supports English to Indonesian only. Choose NLLB for other pairs.");
+    }
     if (r.mode == Mode::hybrid) {
         if(!nmt_||!llm_)return failure("Hybrid requires both translation engines.");
         try { return hybrid(*nmt_,*llm_,r,stop,progress); }

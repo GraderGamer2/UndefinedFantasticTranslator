@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Experimental OPUS-MT runtime (unreleased)
+
+- Build #16 passed all 13 CTest tests and real NLLB smoke; artifact 15686076565 (21,914,241 compressed bytes). https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47034328070 .
+- Add exact five-asset pinned Marian manifest from successful build #15, dedicated model manager download/verify/remove, and separate explicit NMT model choice. NLLB remains default; OPUS-MT only English→Indonesian, no automatic NMT model switch; existing explicit hybrid incomplete-candidate fallback remains. GGUF import refuses directory models.
+- Share CT2 INT8 runtime and bounded line/segment processing, separate source and target tokenizers, explicit EOS without NLLB language tags; unload on model/thread change, retain at most one NMT model. Hybrid uses chosen NMT adapter and rejects unsupported pairs before inference. No new dependencies.
+- New optional real runtime CI test downloads the verified model via native manager, checks inference, unsupported pair, switch refusal without NLLB, release and removal. Integrated tests pending; upstream tokenizer parity and substantive accuracy remain unverified.
+
 ## 2026-12-03 — Resume and cancellation correctness (unreleased)
 
 - Build #15 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47033784862 . Candidate Marian pinned manifest and actual native inference verified, 5/5 rows, zero structural flags, chrF2 77.300, median 27.898 ms, peak RSS 117224 KiB. Same-run NLLB chrF2 86.501, median 335.095 ms, peak RSS 745376 KiB. Five illustrative rows only, not comparable target-device performance or comprehensive quality. Full exact manifest and methodology caveats in docs/model-candidates.md. Artifact 15684642109 (21,904,514 compressed bytes).

@@ -16,7 +16,6 @@ namespace uft {
 namespace {
 namespace fs = std::filesystem;
 using catalog::Asset;
-constexpr const auto& assets = catalog::nllb_assets;
 constexpr std::array pairs{
     std::pair{"en","eng_Latn"}, std::pair{"id","ind_Latn"},
     std::pair{"ja","jpn_Jpan"}, std::pair{"de","deu_Latn"},
@@ -33,9 +32,9 @@ struct Cancelled {};
 void check_stop(std::stop_token stop) { if (stop.stop_requested()) throw Cancelled{}; }
 Result fail(std::string message) { Result r; r.error = std::move(message); return r; }
 Result cancelled() { Result r; r.cancelled = true; return r; }
-void verify(const fs::path& dir, std::stop_token stop) {
+void verify(const fs::path& dir, std::span<const Asset> assets, std::stop_token stop) {
     if (!fs::is_directory(fs::symlink_status(dir)))
-        throw std::runtime_error("Install the approved NLLB model first (see Model setup in README).");
+        throw std::runtime_error("Install the selected approved NMT model first (see Model setup in README).");
     for (const auto& item : fs::directory_iterator(dir)) {
         if (std::none_of(assets.begin(), assets.end(), [&](const Asset& a) { return item.path().filename() == a.name; }))
             throw std::runtime_error("Unexpected model file; use the exact approved package.");
@@ -62,10 +61,12 @@ void verify(const fs::path& dir, std::stop_token stop) {
 }
 struct NllbEngine::Impl {
     sentencepiece::SentencePieceProcessor tokenizer;
+    std::unique_ptr<sentencepiece::SentencePieceProcessor> target_tokenizer;
+    NmtModel model=NmtModel::nllb;
     std::unique_ptr<ctranslate2::Translator> translator;
     unsigned threads = 0;
 };
-NllbEngine::NllbEngine(fs::path dir) : path_(std::move(dir)) {}
+NllbEngine::NllbEngine(fs::path dir,fs::path marian_dir) : path_(std::move(dir)),marian_path_(std::move(marian_dir)) {}
 NllbEngine::~NllbEngine() = default;
 Capabilities NllbEngine::capabilities() const {
     Capabilities caps;
@@ -74,15 +75,23 @@ Capabilities NllbEngine::capabilities() const {
 }
 void NllbEngine::unload() noexcept { impl_.reset(); }
 void NllbEngine::load(const fs::path& dir, const Resources& resources, std::stop_token stop, const Progress& progress) {
-    if (dir != path_) throw std::runtime_error("Only the registered NLLB package is supported.");
+    const bool marian=resources.nmt_model==NmtModel::marian_en_id;
+    if((!marian&&resources.nmt_model!=NmtModel::nllb)||dir.empty()||dir!=(marian?marian_path_:path_))
+        throw std::runtime_error("Only registered NMT packages are supported.");
     const unsigned threads = std::clamp(resources.cpu_threads, 1u, 16u);
-    if (impl_ && impl_->threads == threads) return;
+    if (impl_ && impl_->threads == threads && impl_->model==resources.nmt_model) return;
     unload(); // Never hold two model copies while changing thread settings.
     check_stop(stop);
-    verify(dir, stop);
+    verify(dir,catalog::directory_assets(marian?catalog::marian_index:0),stop);
     auto next = std::make_unique<Impl>();
-    if (!next->tokenizer.Load((dir / "sentencepiece.bpe.model").string()).ok())
-        throw std::runtime_error("Cannot load NLLB tokenizer.");
+    next->model=resources.nmt_model;
+    if (!next->tokenizer.Load((dir / (marian?"source.spm":"sentencepiece.bpe.model")).string()).ok())
+        throw std::runtime_error("Cannot load NMT source tokenizer.");
+    if(marian){
+        next->target_tokenizer=std::make_unique<sentencepiece::SentencePieceProcessor>();
+        if(!next->target_tokenizer->Load((dir/"target.spm").string()).ok())
+            throw std::runtime_error("Cannot load Marian target tokenizer.");
+    }
     check_stop(stop);
     ctranslate2::set_log_level(ctranslate2::LogLevel::Off);
     ctranslate2::models::ModelLoader loader(dir.string());
@@ -98,6 +107,8 @@ void NllbEngine::load(const fs::path& dir, const Resources& resources, std::stop
     if (progress) progress(0.0);
 }
 Result NllbEngine::translate(const Request& request, std::stop_token stop, const Progress& progress) {
+    const bool marian=request.resources.nmt_model==NmtModel::marian_en_id;
+    if(marian&&(request.source!="en"||request.target!="id"))return fail("OPUS-MT currently supports English to Indonesian only.");
     const auto src = code(request.source), dst = code(request.target);
     if (src.empty() || dst.empty()) return fail("Select explicit supported source and target languages; detection is pending.");
     if (!request.context.empty()) return fail("This model adapter does not support external context.");
@@ -105,7 +116,8 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
     if (!g_utf8_validate(request.text.data(), static_cast<gssize>(request.text.size()), nullptr)) return fail("Source text must be valid UTF-8 without embedded NULs.");
     struct Retention { NllbEngine& self; bool retain; ~Retention(){if(!retain) self.unload();} } retention{*this, request.resources.retain_model};
     try {
-        load(path_, request.resources, stop, {});
+        load(marian?marian_path_:path_, request.resources, stop, {});
+        auto& target_tokenizer=marian?*impl_->target_tokenizer:impl_->tokenizer;
         std::string output;
         output.reserve(request.text.size());
         // Identical independent line bodies have the same language pair, model and decoding settings.
@@ -120,7 +132,8 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
         opts.max_decoding_length = 768;
         opts.return_end_token = true;
         opts.end_token = std::string("</s>");
-        std::vector<std::vector<std::string>> prefix{{dst}};
+        std::vector<std::vector<std::string>> prefix;
+        if(!marian)prefix={{dst}};
         bool segmented=false;
         auto encode=[&](std::string_view body){
             check_stop(stop);
@@ -133,29 +146,29 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
             check_stop(stop);
             if(const auto found=memo.find(body);found!=memo.end()){output.append(found->second);return;}
             if(pieces.empty()||pieces.size()>510)throw std::runtime_error("Invalid segment token budget.");
-            // Current NLLB tokenizer layout: source language prefix, pieces, EOS.
-            pieces.insert(pieces.begin(), src);
+            // NLLB uses a source language prefix; the pinned Marian package uses pieces + EOS.
+            if(!marian)pieces.insert(pieces.begin(), src);
             pieces.emplace_back("</s>");
             auto batch = impl_->translator->translate_batch({std::move(pieces)}, prefix, opts);
             check_stop(stop);
             if (batch.size() != 1 || batch[0].hypotheses.empty())
                 throw std::runtime_error("Translation engine returned no candidate.");
             auto tokens = std::move(batch[0].hypotheses[0]);
-            if (tokens.size() < 3 || tokens.front() != dst || tokens.back() != "</s>")
+            if (tokens.size() < (marian?2U:3U) || (!marian&&tokens.front()!=dst) || tokens.back() != "</s>")
                 throw std::runtime_error("Incomplete or invalid translation; no partial result was returned.");
             tokens.pop_back();
-            tokens.erase(tokens.begin());
+            if(!marian)tokens.erase(tokens.begin());
             if (std::any_of(tokens.begin(), tokens.end(), [](const auto& token) {
                 return token == "<unk>" || token == "<s>" || token == "<pad>" || token == "</s>" || token == "<mask>" ||
                        std::any_of(pairs.begin(), pairs.end(), [&](const auto& p){ return token == p.second; });
             })) throw std::runtime_error("Unexpected control or unknown token in translation.");
             for (const auto& token : tokens) {
-                const auto id = impl_->tokenizer.PieceToId(token);
-                if (id == impl_->tokenizer.unk_id() || impl_->tokenizer.IdToPiece(id) != token)
+                const auto id = target_tokenizer.PieceToId(token);
+                if (id == target_tokenizer.unk_id() || target_tokenizer.IdToPiece(id) != token)
                     throw std::runtime_error("Translation contains a token outside the SentencePiece vocabulary.");
             }
             std::string decoded;
-            if (!impl_->tokenizer.Decode(tokens, &decoded).ok() || decoded.empty())
+            if (!target_tokenizer.Decode(tokens, &decoded).ok() || decoded.empty() || !quality::valid_utf8(decoded))
                 throw std::runtime_error("Target detokenization failed.");
             output.append(decoded);
             if(memo.size()<64 && decoded.size()<=256*1024-memo_bytes) {
@@ -206,6 +219,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
         }
         Result r;
         r.text = std::move(output);
+        if(marian)r.warnings.emplace_back("Experimental OPUS-MT English-to-Indonesian model; broader quality and upstream tokenizer parity are not yet verified.");
         if(segmented)r.warnings.emplace_back("Long lines were split at conservative sentence boundaries; cross-segment context may be lost. Review the result.");
         return r;
     } catch (const Cancelled&) { return cancelled(); }

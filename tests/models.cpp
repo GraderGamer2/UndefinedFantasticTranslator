@@ -19,6 +19,10 @@ int main(){
         std::stop_source stop;stop.request_stop();
         check(manager.download(0,true,stop.get_token(),{}).cancelled);
         check(manager.search("test",stop.get_token()).cancelled);
+        check(manager.inspect(uft::catalog::marian_index,{}).text.starts_with("Not installed"));
+        check(!manager.download(uft::catalog::marian_index,false,{},{}).error.empty());
+        check(!manager.import_gguf(uft::catalog::marian_index,"/tmp/test",true,{},{}).error.empty());
+        check(manager.remove(uft::catalog::marian_index,{}).error.empty());
         const auto p=uft::catalog::installed(storage.root(),1);
         std::ofstream(p)<<"invalid";
         check(!manager.inspect(1,{}).error.empty());

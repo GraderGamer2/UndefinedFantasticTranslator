@@ -81,6 +81,7 @@ struct Ui {
     bool closing = false;
     bool cancel_requested = false;
     GtkDropDown* quant{};
+    GtkDropDown* nmt_choice{};
     GtkSpinButton* gpu_layers{};
     std::unique_ptr<uft::Engine> engine;
     std::unique_ptr<uft::Engine> llm;
@@ -93,7 +94,7 @@ struct Ui {
 #endif
         engine(
 #ifdef UFT_HAVE_NMT
-          std::make_unique<uft::NllbEngine>(root / "Models/NMT/nllb-200-distilled-600M-ct2-int8")
+          std::make_unique<uft::NllbEngine>(root / "Models/NMT/nllb-200-distilled-600M-ct2-int8",root / "Models/NMT/opus-mt-en-id-ct2-int8")
 #else
           nullptr
 #endif
@@ -272,6 +273,7 @@ void translate(GtkButton*, gpointer data) {
     request.mode = static_cast<uft::Mode>(mode);
     request.resources.cpu_threads = static_cast<unsigned>(gtk_spin_button_get_value_as_int(u.cpu_threads));
     request.resources.retain_model = gtk_check_button_get_active(u.retain_model);
+    if(u.nmt_choice&&gtk_drop_down_get_selected(u.nmt_choice)==1)request.resources.nmt_model=uft::NmtModel::marian_en_id;
 #ifdef UFT_HAVE_LLM
     if (request.mode == uft::Mode::llm || request.mode == uft::Mode::hybrid) {
         const auto index = gtk_drop_down_get_selected(u.quant);
@@ -405,10 +407,11 @@ void model_coverage(Ui& u) {
     if(!uft::catalog::valid(index))return;
     const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
     const bool explicit_pair=from>0&&from<language_count&&to<language_count-1&&from!=to+1;
-    const bool supported=explicit_pair&&(index==0||
-        (uft::hymt::language(language_codes[from])&&uft::hymt::language(language_codes[to+1])));
+    const bool supported=explicit_pair&&(index==0||(index==uft::catalog::marian_index?from==1&&to==1:
+        (uft::hymt::language(language_codes[from])&&uft::hymt::language(language_codes[to+1]))));
     std::string info=index==0?
         "NLLB: English, Indonesian, Japanese, German, Norwegian (both), Chinese, Korean, Arabic, French, Spanish.":
+        index==uft::catalog::marian_index?"OPUS-MT: English to Indonesian only; experimental.":
         "HY-MT: English, Indonesian, Japanese, German, Chinese, Korean, Arabic, French, Spanish. Norwegian unsupported.";
     info+=supported?" Selected pair supported.":" Selected pair unsupported or not explicit.";
     gtk_label_set_text(u.model_coverage,info.c_str());
@@ -417,7 +420,7 @@ void choose_local(GtkButton*,gpointer data) {
     auto& u=*static_cast<Ui*>(data);
     if(u.busy||u.chooser_open)return;
     const auto index=gtk_drop_down_get_selected(u.model_choice);
-    if(index==0||!uft::catalog::valid(index)||!gtk_check_button_get_active(u.model_license)){
+    if(!uft::catalog::gguf(index)||!gtk_check_button_get_active(u.model_license)){
         gtk_label_set_text(u.model_status,"Select a GGUF variant and accept its terms first.");return;
     }
     struct Choice {
@@ -570,6 +573,15 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_check_button_set_active(u->retain_model, TRUE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(u->retain_model), "Uncheck to unload the model when the next translation finishes, reducing idle memory usage.");
     gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->retain_model));
+#ifdef UFT_HAVE_NMT
+    auto* nmt_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(controls_group),nmt_row);
+    gtk_box_append(GTK_BOX(nmt_row),gtk_label_new("NMT model"));
+    const char* nmt_labels[]={"NLLB-200 INT8 (default)","OPUS-MT EN → ID INT8 (experimental)",nullptr};
+    u->nmt_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(nmt_labels));
+    gtk_box_append(GTK_BOX(nmt_row),GTK_WIDGET(u->nmt_choice));
+    gtk_widget_set_tooltip_text(GTK_WIDGET(u->nmt_choice),"OPUS-MT supports English to Indonesian only. Model choice resets to NLLB on restart.");
+#endif
 #ifdef UFT_HAVE_LLM
     auto* llm_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(controls_group), llm_controls);
@@ -612,7 +624,7 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_label_set_wrap(u->model_coverage,TRUE);gtk_label_set_xalign(u->model_coverage,0);
     gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_coverage));
     auto* license=gtk_label_new(nullptr);
-    gtk_label_set_markup(GTK_LABEL(license),"<a href=\"https://huggingface.co/facebook/nllb-200-distilled-600M\">NLLB model terms (CC BY-NC 4.0)</a> | <a href=\"https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt\">HY-MT license (excludes EU, UK, South Korea)</a>");
+    gtk_label_set_markup(GTK_LABEL(license),"<a href=\"https://huggingface.co/facebook/nllb-200-distilled-600M\">NLLB model terms (CC BY-NC 4.0)</a> | <a href=\"https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt\">HY-MT license (excludes EU, UK, South Korea)</a> | <a href=\"https://huggingface.co/manancode/opus-mt-en-id-ctranslate2-android\">OPUS-MT conversion terms</a> | <a href=\"https://huggingface.co/Helsinki-NLP/opus-mt-en-id\">OPUS-MT original terms</a>");
     gtk_label_set_wrap(GTK_LABEL(license),TRUE);
     gtk_label_set_xalign(GTK_LABEL(license),0);
     gtk_box_append(GTK_BOX(models_box),license);

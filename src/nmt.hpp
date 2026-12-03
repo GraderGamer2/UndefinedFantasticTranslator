@@ -7,7 +7,7 @@ namespace uft {
 // are serialized on the translation worker; no inference is performed at startup.
 class NllbEngine final : public Engine {
 public:
-    explicit NllbEngine(std::filesystem::path model_dir);
+    explicit NllbEngine(std::filesystem::path model_dir,std::filesystem::path marian_dir={});
     ~NllbEngine() override;
     Capabilities capabilities() const override;
     void load(const std::filesystem::path&, const Resources&, std::stop_token, const Progress&) override;
@@ -15,7 +15,7 @@ public:
     Result translate(const Request&, std::stop_token, const Progress&) override;
 private:
     struct Impl;
-    std::filesystem::path path_;
+    std::filesystem::path path_,marian_path_;
     std::unique_ptr<Impl> impl_;
 };
 }

@@ -12,7 +12,8 @@
 
 namespace uft {
 enum class Mode { nmt, llm, hybrid };
-struct Resources { unsigned cpu_threads = 8; int gpu_layers = 0; bool retain_model = true; std::string llm_quant = "Q4_K_M"; };
+enum class NmtModel { nllb, marian_en_id };
+struct Resources { unsigned cpu_threads = 8; int gpu_layers = 0; bool retain_model = true; std::string llm_quant = "Q4_K_M"; NmtModel nmt_model=NmtModel::nllb; };
 struct Request { std::string text, source, target, context; Mode mode = Mode::nmt; Resources resources; quality::Glossary glossary; };
 struct Result {
     std::string text, error;
