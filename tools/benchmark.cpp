@@ -166,7 +166,12 @@ int main(int argc,char** argv){
                  <<"\nnmt_selected="<<nmt_selected<<"\nllm_selected="<<llm_selected
                  <<"\nfirst_request_ms="<<first<<"\nmedian_request_ms="<<median<<"\ntotal_request_ms="<<total_ms<<'\n';
         if(!warm.empty())std::cout<<"warm_median_request_ms="<<(warm.size()%2?warm[warm.size()/2]:(warm[warm.size()/2-1]+warm[warm.size()/2])*0.5)<<'\n';
-        if(::getrusage(RUSAGE_SELF,&usage)==0)std::cout<<"process_peak_rss_kib="<<usage.ru_maxrss<<'\n';
+        if(::getrusage(RUSAGE_SELF,&usage)==0){
+            const auto ms=[](const timeval& t){return 1000.0*t.tv_sec+t.tv_usec/1000.0;};
+            std::cout<<"process_peak_rss_kib="<<usage.ru_maxrss
+                     <<"\nprocess_user_cpu_ms="<<ms(usage.ru_utime)
+                     <<"\nprocess_system_cpu_ms="<<ms(usage.ru_stime)<<'\n';
+        }
         print_score("primary",primary,source.size());
         if(digest)std::cout<<"output_sha256="<<g_checksum_get_string(digest.get())<<'\n';
         if(r.mode==Mode::hybrid){print_score("paired_nmt",nmt_paired,source.size());print_score("paired_llm",llm_paired,source.size());}

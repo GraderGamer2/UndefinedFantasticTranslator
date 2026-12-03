@@ -144,3 +144,9 @@ Reference reviewed: https://github.com/mjpost/sacrebleu/blob/v2.5.1/sacrebleu/me
 ### Build #29 category-specific results
 
 All 60 multilingual requests and 12 extended en→id requests completed. Extended chrF2 75.923; one row flagged. Across multilingual directions six rows had flags: id→en, ja→en, de→en each one numeric; en→nb one acronym; en→nn one row with numeric and acronym; en→ar one acronym. No placeholder or line-break flags. This reports heuristic categories, not confirmed errors; the actual outputs were not logged or reviewed. Do not claim correction or semantic ranking. See https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47052756261 .
+
+### Build #30 metric parity
+
+The actual SacreBLEU 2.5.1 package comparison passed all 136 synthetic corpora at absolute tolerance 1e-9, as did the independent Counter reference. No native metric algorithm change. CI run https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47054153083 . This verifies tested chrF2 behavior only, not BLEU/COMET or semantic validity. NLLB five-row smoke 86.501; real 816-token long-line test (two chunks, 2039 output bytes) passed exact independent-chunk assembly, integer/piece count parity and cancellation. The differing output length from build #28 is not a controlled quality comparison.
+
+The benchmark additionally reports process-wide user and system CPU milliseconds (including load, verification, evaluation and inference). The separate matched target diagnostics artifact enables sequential local thread sweeps or explicit individual NMT/LLM/hybrid configurations. See docs/target-validation.md. Not an energy measurement, no automated production tuning. Mocked shell test passed single NMT, single LLM and available-thread sweep argument handling; actual packaged benchmark and target results pending.

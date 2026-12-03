@@ -2,6 +2,7 @@
 #include "llm_registry.hpp"
 #include "segmentation.hpp"
 #include "asset_reader.hpp"
+#include "token_piece.hpp"
 #include <limits>
 #include <llama.h>
 #include <ggml-backend.h>
@@ -57,17 +58,6 @@ llama_token marker(const llama_vocab* vocab, std::string_view text) {
     auto ids = tokenize(vocab, text, true);
     if (ids.size() != 1) throw std::runtime_error("Unexpected HY-MT control token mapping.");
     return ids.front();
-}
-std::string piece(const llama_vocab* vocab, llama_token token) {
-    std::array<char, 128> small{};
-    int n = llama_token_to_piece(vocab, token, small.data(), small.size(), 0, false);
-    if (n >= 0) return {small.data(), static_cast<size_t>(n)};
-    if (n < -65536) throw std::runtime_error("Invalid token piece size.");
-    std::string big(static_cast<size_t>(-n), '\0');
-    n = llama_token_to_piece(vocab, token, big.data(), static_cast<int32_t>(big.size()), 0, false);
-    if (n < 0 || static_cast<size_t>(n) > big.size()) throw std::runtime_error("Token decoding failed.");
-    big.resize(n);
-    return big;
 }
 ggml_backend_dev_t target_gpu() {
     // Never choose the external GPU or a software Vulkan device automatically.
@@ -158,7 +148,8 @@ Result HyMtEngine::translate(const Request& r, std::stop_token stop, const Progr
             check(stop);
             return token_count(vocab,hymt::prompt(r.source,r.target,text),false)+3;
         };
-        const bool segmented=count(r.text)>prompt_limit;
+        const auto whole_count=count(r.text);
+        const bool segmented=whole_count>prompt_limit;
         // Fit the whole request if possible: preserve the old prompt, sampling
         // and contextual behavior for normal inputs. Only oversized documents
         // are split, and all spans are planned before any inference.
@@ -167,11 +158,17 @@ Result HyMtEngine::translate(const Request& r, std::stop_token stop, const Progr
         else parts.push_back({r.text,true});
         auto generate=[&](std::string_view text,const Progress& segment_progress)->Result{
             check(stop);
-            std::vector<llama_token> prompt{bos,user};
-            auto body=tokenize(vocab,hymt::prompt(r.source,r.target,text),false);
-            prompt.insert(prompt.end(),body.begin(),body.end());
-            prompt.push_back(assistant);
-            if(prompt.size()>prompt_limit)return failed("HY-MT segment exceeds the exact prompt budget.");
+            const auto body=hymt::prompt(r.source,r.target,text);
+            const auto total=segmented?token_count(vocab,body,false)+3:whole_count;
+            if(total>prompt_limit||total<=3)return failed("HY-MT segment exceeds the exact prompt budget.");
+            // One allocation for all prompt tokens. For a normal request,
+            // reuse the exact size computed above instead of tokenizing again
+            // to discover the required capacity.
+            std::vector<llama_token> prompt(total);
+            prompt[0]=bos;prompt[1]=user;prompt.back()=assistant;
+            const auto actual=llama_tokenize(vocab,body.data(),static_cast<int32_t>(body.size()),
+                prompt.data()+2,static_cast<int32_t>(total-3),false,false);
+            if(actual!=static_cast<int32_t>(total-3))return failed("HY-MT prompt tokenization failed.");
             auto cp = llama_context_default_params();
             cp.n_ctx = context_limit;
             cp.n_batch = 256; cp.n_ubatch = 128; cp.n_seq_max = 1;
@@ -214,9 +211,9 @@ Result HyMtEngine::translate(const Request& r, std::stop_token stop, const Progr
                     return result;
                 }
                 if (llama_vocab_is_control(vocab, token)) return failed("Unexpected generated control token.");
-                auto bytes=piece(vocab,token);
-                if(bytes.size()>output_limit-output.size())return failed("HY-MT segment exceeds bounded output size.");
-                output+=bytes;
+                if(!token_piece::append(output,output_limit,[&](char* buffer,int32_t capacity){
+                    return llama_token_to_piece(vocab,token,buffer,capacity,0,false);
+                }))return failed("HY-MT segment exceeds bounded output size.");
                 if (llama_decode(ctx.get(), llama_batch_get_one(&token, 1)) != 0) {
                     check(stop); return failed("HY-MT generation failed.");
                 }

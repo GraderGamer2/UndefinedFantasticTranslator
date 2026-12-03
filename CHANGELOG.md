@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Batched LLM allocation, packaged verification and target diagnostics (unreleased)
+
+- Build #30 passed all 20 native tests, actual SacreBLEU 2.5.1 comparison on all 136 synthetic corpora, real NLLB 816-token/two-chunk assembly, token count parity and cancellation, Marian resume/import/removal and packaging. Artifact 15693772378 (21,847,339 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47054153083 . Five-row chrF2 86.501; no measured speed gain claimed.
+- Reuse ordinary HY-MT prompt token count and allocate one token vector with explicit marker positions; no additional sizing call for normal input. Decode token pieces into bounded output directly, avoid temporary owning strings, reject invalid/inconsistent sizes and roll back failed large pieces. Preserve raw bytes across token boundaries and final Unicode validation; no sampling/quantization changes. Standalone bounded-piece contract passed GCC 14.2/C++23/O3/Zen 3/LTO; exact staged header/test hashes verified. Licensed HY-MT inference and integrated compilation pending.
+- Add explicit extracted AppImage AppRun headless startup and unsafe lock rejection/recovery test before upload. This is not a display or target ABI test.
+- Separate CI target diagnostics artifact contains stripped benchmark, matching AppImage digest, profile script and synthetic fixtures. Explicit sequential CPU sweep or single NMT/LLM/hybrid configuration using matching extracted bundled libraries and installed models; no weights/downloads, automatic tuning or runtime timers. Report aggregate process user/system CPU time, not energy. Shell syntax and mocked NMT/LLM single/sweep passed locally with exact script blob hash. CI exercises one matched bundle NLLB configuration using existing fixture. Document target manual Wayland, privacy and resource acceptance in docs/target-validation.md. Actual package execution and target hardware checks pending. No new application dependencies.
+
+
 ## 2026-12-03 — Batched metric validation, allocation and storage safeguards (unreleased)
 
 - Build #29 passed all 20 native tests, extended and multilingual NLLB diagnostics, live Marian resume/import/removal and packaging. Artifact 15692679514 (21,811,047 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47052756261 . Six multilingual rows flagged, numeric/acronym categories only; not confirmed translation errors.

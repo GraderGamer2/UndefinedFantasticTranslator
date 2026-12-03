@@ -139,6 +139,8 @@ jobs:
         run: bash scripts/probe-marian.sh --accept-candidate-terms build/uft_marian_probe
       - name: Package preview AppImage
         run: UFT_LLAMA_LICENSE="$RUNNER_TEMP/llama/LICENSE" bash scripts/package-appimage.sh build "$CT2_PREFIX"
+      - name: Test extracted packaged startup and unsafe lock rejection
+        run: bash scripts/check-packaged-startup.sh build/UndefinedFantasticTranslation-preview-x86_64.AppImage
       - name: Upload compiled preview
         uses: actions/upload-artifact@v4
         with:
@@ -146,6 +148,28 @@ jobs:
           path: |
             build/UndefinedFantasticTranslation-preview-x86_64.AppImage
             build/UndefinedFantasticTranslation-preview-x86_64.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - name: Assemble separate target diagnostics bundle
+        run: |
+          mkdir -p build/target-diagnostics/benchmarks
+          install -m755 build/uft_benchmark build/target-diagnostics/uft_benchmark
+          strip --strip-unneeded build/target-diagnostics/uft_benchmark
+          install -m755 scripts/profile-target.sh build/target-diagnostics/profile-target.sh
+          install -m644 benchmarks/smoke.en.txt benchmarks/smoke.id.txt build/target-diagnostics/benchmarks/
+          cut -d' ' -f1 build/UndefinedFantasticTranslation-preview-x86_64.AppImage.sha256 > build/target-diagnostics/appimage.sha256
+          install -m644 docs/target-validation.md build/target-diagnostics/README.md
+      - name: Test matched target diagnostic bundle with existing NLLB fixture
+        if: (github.event_name == 'workflow_dispatch' && inputs.model_smoke) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nmt-smoke]'))
+        timeout-minutes: 5
+        run: |
+          export HOME="$RUNNER_TEMP/uft-smoke-home"
+          bash build/target-diagnostics/profile-target.sh --accept-model-terms build/UndefinedFantasticTranslation-preview-x86_64.AppImage --single nmt 2 Q4_K_M 0 nllb
+      - name: Upload separate target diagnostics (not included in AppImage)
+        uses: actions/upload-artifact@v4
+        with:
+          name: UndefinedFantasticTranslation-target-diagnostics-x86_64
+          path: build/target-diagnostics/
           if-no-files-found: error
           retention-days: 14
       - name: Cache statistics

@@ -1,0 +1,81 @@
+# Debian 13 GNOME Wayland acceptance and target profiling
+
+This separate development-only bundle contains the native benchmark, fixed
+synthetic en/id reference sentences, a profile script and the exact matching
+AppImage SHA-256. It is not included inside the application. Verify the
+downloaded artifacts come from the same trusted GitHub Actions run and
+check their integrity before executing. Do not execute unknown AppImages.
+The script checks the matching AppImage hash, extracts its bundled libraries
+to a private temporary directory, runs the benchmark with those libraries
+and removes the extraction on exit. A crash or SIGKILL may leave temporary
+files. It does not use FUSE, download weights, alter settings, or start the
+GUI. The benchmark uses the normal application model storage and instance
+lock: close the translator first. Accept applicable model terms only if
+eligible; HY-MT excludes the EU, UK and South Korea. Install verified models
+separately through the application before running these diagnostics.
+
+## CPU sweep (NLLB)
+
+From the extracted diagnostics folder:
+
+    chmod +x uft_benchmark
+    bash profile-target.sh --accept-model-terms /path/to/UndefinedFantasticTranslation-preview-x86_64.AppImage
+
+Sequential fresh processes at 1, 2, 4, 8 and 16 threads (up to available
+logical CPUs). Only the five project-authored en/id smoke rows. Report
+exact output fingerprint, per-category advisory warnings, chrF2, first
+request/median/warm median latency, process peak RSS and user/system CPU
+time. These include loading and verification overhead; CPU times are
+process-wide, not power or energy measurements. No automatic setting
+change. Warm median excludes first request, not a pure decoder measurement.
+Same score does not establish semantic equality; compare fingerprints and
+flags. Do not compare runs across differing CPUs/ISAs/model versions.
+
+## Explicit single configuration
+
+    bash profile-target.sh --accept-model-terms /path/to/preview.AppImage --single nmt 4 Q4_K_M 0 marian-en-id
+
+For an eligible user with the exact registered HY-MT model installed:
+
+    bash profile-target.sh --accept-model-terms /path/to/preview.AppImage --single llm 8 Q4_K_M 0 nllb
+    bash profile-target.sh --accept-model-terms /path/to/preview.AppImage --single hybrid 8 Q4_K_M 0 nllb
+
+Explicit experimental Vulkan offload uses the same command with a nonzero
+GPU layer count. Start with CPU. The runtime's reported-memory guard cannot
+guarantee safety on shared-memory hardware. The benchmark enforces the
+application's registered model, device and layer restrictions. It never
+downloads a model. CPU and GPU inference are not yet proven on the target
+device. Each process has a 600-second timeout; timeout is a failure, not a
+result. NMT fingerprints are only for the public synthetic fixture, not
+private translations.
+
+## Manual desktop acceptance checklist
+
+- Verify the AppImage checksum, run it on Debian 13 GNOME Wayland and
+  confirm the window opens. Do not infer target ABI compatibility from the
+  Ubuntu CI runner. Test the explicit --check-startup command as needed.
+- Use synthetic English, Indonesian, Japanese and Arabic text; verify
+  input method composition, cursor movement, selection, clipboard, RTL
+  presentation and language swap. Test a long document with blank lines.
+- Open model manager, filter and select models, verify/import an eligible
+  local package, cancel a transfer and resume; confirm status is truthful.
+- Test busy controls, cancel, close during translation, release models and
+  subsequent reload. Check GUI and model memory while loaded and after
+  release. Test idle with no model and with retained model separately.
+- For private dynamic privacy checks, trace the trusted process and
+  children with local strace, separately for startup, idle, inference,
+  explicit download and shutdown. Inspect file/network syscalls; distinguish
+  AF_UNIX desktop/IME/portal sockets from internet connections. Use only
+  synthetic text, keep traces private and do not upload raw traces. Trace
+  overhead invalidates latency measurements. Check filesystem changes under
+  the home directory including caches created by host services. Do not
+  assert zero network or writes just because the application code has no
+  telemetry. Do not disable OS services to make a test pass.
+- Check target CPU/RSS, temperature and GPU utilization with local system
+  tools if available; record model/quant/threads/layers and load state.
+  Never treat utilization as a measurement of wattage. No forced GPU stress,
+  clock changes or unverified power optimizations.
+
+Share aggregate synthetic benchmark output and specific failure descriptions
+only if desired. Actual target measurements and manual acceptance remain
+outstanding. The app will not collect or upload them automatically.
