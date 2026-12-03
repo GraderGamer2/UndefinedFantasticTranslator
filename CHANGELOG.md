@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Consolidated first-test preview
+
+- Build #40 passed 24/24 native regressions, live registered search (five pages), real NLLB inference, packaged startup and matched benchmark. Synthetic en→id chrF2 86.501, BLEU 78.223 on five rows. Preview 15706476444 (21,855,116 compressed bytes), diagnostics 15705502125: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47079350810 .
+- Keep active-operation status when copying a translation; explicitly initialize Wayland diagnostic state to remove compiler warning.
+- Add explicit Debian 13 slim userspace compatibility check in a disposable unprivileged, network-disabled container with read-only inputs, only runtime host packages, and the existing verified NLLB fixture. Build image acquisition is online; container shares CI kernel and CPU, has no GPU devices and is not a physical GNOME test. Execution pending.
+- Consolidate acceptance: selected extended, long, multilingual and round-trip diagnostics become blocking with [preview-acceptance]; upload preview after matched diagnostics and selected Debian 13 check. Include synthetic fixtures, source commit and first-test guide in separate diagnostics. No runtime dependencies or inference-policy changes. Remaining target hardware, licensed model, reference quality and owner license gates unchanged.
+
 ## 2026-12-03 — Numeric exponent preservation, Unicode dictionaries and live search coverage (unreleased)
 
 - Build #39 passed 24/24 native tests, real NLLB inference, matched benchmark, packaging and both actual headless Wayland GUI diagnostic paths. Real packaged NLLB GUI translation/progress, cancellation delivery, recovery/reload and lifecycle all passed; both model-free and NMT socket/destination and disposable HOME checks passed. Five synthetic en→id rows: chrF2 86.501, BLEU 78.223. Preview artifact 15705191709 (21,856,404 compressed bytes), diagnostics 15704993536 (14,378,068 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47078430666 . Not a target GNOME/Vulkan or exhaustive privacy certification.

@@ -111,7 +111,7 @@ jobs:
           if [[ "$UFT_REPEATABILITY" == 1 ]]; then bash scripts/check-nmt-repeatability.sh build/uft_benchmark; fi
       - name: Extended synthetic reference diagnostic (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[extended-eval]') && contains(github.event.head_commit.message, '[nmt-smoke]')
-        continue-on-error: true
+        continue-on-error: ${{ !contains(github.event.head_commit.message || '', '[preview-acceptance]') }}
         timeout-minutes: 5
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
@@ -119,21 +119,21 @@ jobs:
       - name: Long NMT document and cancellation diagnostic (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[long-nmt]') && contains(github.event.head_commit.message, '[nmt-smoke]')
         timeout-minutes: 5
-        continue-on-error: true
+        continue-on-error: ${{ !contains(github.event.head_commit.message || '', '[preview-acceptance]') }}
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
           ./build/uft_nmt_long_smoke --accept-model-terms "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
       - name: Multilingual synthetic reference diagnostic (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[multilingual-eval]') && contains(github.event.head_commit.message, '[nmt-smoke]')
         timeout-minutes: 5
-        continue-on-error: true
+        continue-on-error: ${{ !contains(github.event.head_commit.message || '', '[preview-acceptance]') }}
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
           bash scripts/check-multilingual.sh build/uft_benchmark
       - name: NLLB back-translation diagnostic (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[roundtrip]') && contains(github.event.head_commit.message, '[nmt-smoke]')
         timeout-minutes: 5
-        continue-on-error: true
+        continue-on-error: ${{ !contains(github.event.head_commit.message || '', '[preview-acceptance]') }}
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
           ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/extended.en.txt benchmarks/extended.id.txt 2 Q4_K_M 0 nllb --roundtrip
@@ -165,22 +165,15 @@ jobs:
           if [[ -d "$RUNNER_TEMP/uft-smoke-home/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8" ]]; then
             bash scripts/check-wayland-ui.sh build/UndefinedFantasticTranslation-preview-x86_64.AppImage --accept-noncommercial-license "$RUNNER_TEMP/uft-smoke-home/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
           fi
-      - name: Upload compiled preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: UndefinedFantasticTranslation-preview-x86_64
-          path: |
-            build/UndefinedFantasticTranslation-preview-x86_64.AppImage
-            build/UndefinedFantasticTranslation-preview-x86_64.AppImage.sha256
-          if-no-files-found: error
-          retention-days: 14
       - name: Assemble separate target diagnostics bundle
         run: |
           mkdir -p build/target-diagnostics/benchmarks
           install -m755 build/uft_benchmark build/target-diagnostics/uft_benchmark
           strip --strip-unneeded build/target-diagnostics/uft_benchmark
           install -m755 scripts/profile-target.sh build/target-diagnostics/profile-target.sh
-          install -m644 benchmarks/smoke.en.txt benchmarks/smoke.id.txt build/target-diagnostics/benchmarks/
+          install -m644 benchmarks/smoke.*.txt benchmarks/extended.*.txt build/target-diagnostics/benchmarks/
+          install -m644 docs/first-test.md build/target-diagnostics/FIRST-TEST.md
+          printf '%s\n' "$GITHUB_SHA" > build/target-diagnostics/source-commit.txt
           cut -d' ' -f1 build/UndefinedFantasticTranslation-preview-x86_64.AppImage.sha256 > build/target-diagnostics/appimage.sha256
           install -m644 docs/target-validation.md build/target-diagnostics/README.md
       - name: Test matched target diagnostic bundle with existing NLLB fixture
@@ -208,6 +201,19 @@ jobs:
           test "$rc" -eq 1
           grep -qx 'llm_lifecycle_failed=initial_inference' <<<"$output"
           if grep -qx 'llm_lifecycle=passed' <<<"$output"; then exit 1; fi
+      - name: Debian 13 userspace compatibility and offline packaged NLLB (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[preview-acceptance]') && contains(github.event.head_commit.message, '[nmt-smoke]')
+        timeout-minutes: 10
+        run: bash scripts/check-debian13.sh build "$RUNNER_TEMP/uft-smoke-home/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
+      - name: Upload compiled preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: UndefinedFantasticTranslation-preview-x86_64
+          path: |
+            build/UndefinedFantasticTranslation-preview-x86_64.AppImage
+            build/UndefinedFantasticTranslation-preview-x86_64.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload separate target diagnostics (not included in AppImage)
         uses: actions/upload-artifact@v4
         with:

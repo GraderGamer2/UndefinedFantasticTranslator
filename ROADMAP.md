@@ -127,3 +127,10 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Owner chooses application license; verify distribution notices and applicable model terms. Keep preview separate from production release.
 
 Future document/OCR/subtitle/screen translation is out of initial scope.
+
+## Consolidated first-test preview
+- [x] Build #40 passed 24 native tests including exponent, glossary and hybrid regressions, real NLLB smoke, and five-page live registered search. Physical model-manager UX remains open.
+- [x] Document first-test instructions in docs/first-test.md and include in matched diagnostics with all synthetic fixtures and source commit.
+- [x] Implement explicit Debian 13 userspace check (clean runtime dependencies, same verified local NLLB fixture, no network during startup/inference, no GPU devices). Execution pending.
+- [ ] Consolidated preview acceptance run and review results; selected existing deterministic diagnostics are blocking. Live public search remains availability-dependent.
+- [ ] First desktop test and outstanding release gates above. Do not expand scope merely to postpone real-device testing.

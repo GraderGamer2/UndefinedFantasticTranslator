@@ -589,7 +589,7 @@ void copy(GtkButton* button, gpointer data) {
     auto value = read(u.output);
     if (value.empty()) return;
     gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(button)), value.c_str());
-    gtk_label_set_text(u.status, "Copied translation.");
+    if(!u.busy)gtk_label_set_text(u.status, "Copied translation.");
 }
 void copy_alternative(GtkButton* button,gpointer data) {
     auto& u=*static_cast<Ui*>(data);
@@ -1053,7 +1053,7 @@ gboolean check_wayland_nmt(gpointer data){
     // State belongs to the app, which outlives the mapped test window and
     // all its status signals. The initial operation is submitted before
     // installing the observer; delivery only runs after returning to GTK.
-    auto* c=new WaylandNmtCheck{app,u};
+    auto* c=new WaylandNmtCheck{app,u,0,false,false,{}};
     g_object_set_data_full(G_OBJECT(app),"uft-nmt-check",c,[](gpointer p){delete static_cast<WaylandNmtCheck*>(p);});
     try{
         gtk_drop_down_set_selected(u->from,1);gtk_drop_down_set_selected(u->to,1);
