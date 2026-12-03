@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — CPU dispatch build correction and inference controls (unreleased)
+
+- Inspected failed preview build #2 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47009464788). The CTranslate2 linker reported multiple definitions of AVX2 kernels in baseline, AVX and AVX2 objects. Global `-march=znver3` activated AVX2 macros in all those translation units, conflicting with upstream ISA-specific compilation.
+- Preserve upstream CTranslate2 CPU dispatch explicitly and use `-mtune=znver3` without a global `-march` for that dependency. The application still targets Zen 3 with LTO. Bumped the compiled SDK cache key; keep oneDNN and INT8. Do not disable runtime dispatch or suppress duplicate symbols.
+- Added session-local CPU thread controls (1–16, default 8) and model retention checkbox to the GUI; both disabled during inference through the existing controls container. Unchecking unloads the model after the next translation; no idle timer, no persisted history or settings yet.
+- Confirmed build #2 installed the expected Ubuntu 24.04 oneDNN and SentencePiece packages. Application compilation, real-model tests and packaging did not run due to the linker failure. New run explicitly opts into the same real-model test, with verification still pending.
+
 ## 2026-12-03 — Experimental NMT and native preview build (unreleased)
 
 - Verified prior foundation CI build #1 succeeded: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47008033282.

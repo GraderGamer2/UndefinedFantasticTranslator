@@ -14,7 +14,7 @@ Install the [experimental noncommercial NLLB model](https://huggingface.co/osa91
 bash scripts/fetch-test-model.sh --accept-noncommercial-license
 ```
 
-This optional setup script downloads only four data files from a pinned revision and checks their SHA-256 hashes before installation. No Python or executable model code is involved. The app verifies the same files when loading the model, and never performs a network request. Select explicit languages; model loading is lazy. Long lines exceeding 510 SentencePiece tokens fail rather than truncating. Beam search cancellation takes effect after the current segment/model operation. The initial NMT model is retained until exit by default. No claim of benchmarked quality is made.
+This optional setup script downloads only four data files from a pinned revision and checks their SHA-256 hashes before installation. No Python or executable model code is involved. The app verifies the same files when loading the model, and never performs a network request. Select explicit languages; model loading is lazy. Long lines exceeding 510 SentencePiece tokens fail rather than truncating. Beam search cancellation takes effect after the current segment/model operation. The initial NMT model is retained until exit by default. Choose CPU threads (1–16, default 8) and optionally uncheck Keep model loaded to release the model after the next translation. These controls are session-local. No claim of benchmarked quality is made.
 
 ## Build (Debian 13)
 

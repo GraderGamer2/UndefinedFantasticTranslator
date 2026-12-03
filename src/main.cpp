@@ -25,6 +25,8 @@ struct Ui {
     GtkWidget* controls{};
     GtkWidget* source_view{};
     GtkWidget* clear_button{};
+    GtkSpinButton* cpu_threads{};
+    GtkCheckButton* retain_model{};
     bool busy = false;
     bool closing = false;
     bool cancel_requested = false;
@@ -108,6 +110,8 @@ void translate(GtkButton*, gpointer data) {
     request.source = language_codes[from];
     request.target = language_codes[to + 1];
     request.mode = static_cast<uft::Mode>(mode);
+    request.resources.cpu_threads = static_cast<unsigned>(gtk_spin_button_get_value_as_int(u.cpu_threads));
+    request.resources.retain_model = gtk_check_button_get_active(u.retain_model);
     if (u.busy) return;
     u.cancel_requested = false;
     // The shared delivery owns only a weak GObject reference. Main-context
@@ -216,6 +220,16 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_append(GTK_BOX(controls), gtk_label_new("Mode"));
     u->mode = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(modes));
     gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->mode));
+    gtk_box_append(GTK_BOX(controls), gtk_label_new("CPU threads"));
+    u->cpu_threads = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(1, 16, 1));
+    gtk_spin_button_set_value(u->cpu_threads, 8);
+    gtk_spin_button_set_numeric(u->cpu_threads, TRUE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(u->cpu_threads), "Number of CPU inference threads (changes take effect on the next translation).");
+    gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->cpu_threads));
+    u->retain_model = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Keep model loaded"));
+    gtk_check_button_set_active(u->retain_model, TRUE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(u->retain_model), "Uncheck to unload the model when the next translation finishes, reducing idle memory usage.");
+    gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->retain_model));
     auto* panes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_box_set_homogeneous(GTK_BOX(panes), TRUE);
     gtk_widget_set_vexpand(panes, TRUE);
