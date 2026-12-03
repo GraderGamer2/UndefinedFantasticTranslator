@@ -966,15 +966,137 @@ gboolean check_wayland_ui(gpointer data){
     g_application_quit(G_APPLICATION(app));
     return G_SOURCE_REMOVE;
 }
+// Opt-in installed NLLB test under the real GUI/worker path. All transitions
+// are driven by production status delivery, never a periodic timer.
+#ifdef UFT_HAVE_NMT
+struct WaylandNmtCheck {
+    GtkApplication* app;
+    Ui* ui;
+    unsigned stage=0;
+    bool awaiting=false;
+    bool saw_progress=false;
+    std::string first;
+};
+void finish_nmt_check(WaylandNmtCheck& c,bool ok,const char* reason){
+    c.awaiting=false;
+    if(ok)std::puts("wayland_nmt_lifecycle=passed");
+    else std::fprintf(stderr,"Wayland NMT diagnostic: %s\n",reason);
+    g_object_set_data(G_OBJECT(c.app),"uft-wayland-result",GINT_TO_POINTER(ok?1:9));
+    gtk_window_destroy(c.ui->window);
+    g_application_quit(G_APPLICATION(c.app));
+}
+gboolean advance_nmt_check(gpointer data){
+    auto& c=*static_cast<WaylandNmtCheck*>(data);
+    auto* window=gtk_application_get_active_window(c.app);
+    if(!window){auto* windows=gtk_application_get_windows(c.app);if(windows)window=GTK_WINDOW(windows->data);}
+    if(!window||g_object_get_data(G_OBJECT(window),"uft-ui")!=c.ui){
+        g_object_set_data(G_OBJECT(c.app),"uft-wayland-result",GINT_TO_POINTER(9));
+        g_application_quit(G_APPLICATION(c.app));return G_SOURCE_REMOVE;
+    }
+    auto& u=*c.ui;
+    try{
+        auto require=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+        const std::string_view status=gtk_label_get_text(u.status);
+        require(!u.busy&&gtk_widget_get_sensitive(u.translate_button)&&!gtk_widget_get_sensitive(u.cancel_button),"Worker did not restore ready controls.");
+        auto submit=[&](const char* text){
+            gtk_text_buffer_set_text(u.source,text,-1);
+            translate(nullptr,&u);
+            require(u.busy&&!gtk_widget_get_sensitive(u.translate_button)&&gtk_widget_get_sensitive(u.cancel_button),"Translation was not submitted.");
+            c.awaiting=true;
+        };
+        if(c.stage==0){
+            require(status.starts_with("Translation complete.")&&c.saw_progress,"Initial inference or progress delivery failed.");
+            c.first=read(u.output);
+            const auto boundary=c.first.find("\n");
+            require(boundary!=std::string::npos&&boundary>0&&c.first.substr(0,boundary)==c.first.substr(boundary+1)&&
+                    uft::quality::has_text(c.first)&&c.first!="Good morning.\nGood morning."&&
+                    std::string_view(gtk_label_get_text(u.primary_label)).starts_with("NMT")&&read(u.alternative).empty(),
+                    "Initial output or repeated-line assembly failed.");
+            std::puts("wayland_nmt_translation_and_progress=passed");
+            c.stage=1;
+            submit("The library is open today.\nThe garden needs water.\nThe train is arriving.\nThe report is ready.");
+            // Cancel on the first actual progress event in the main context.
+        }else if(c.stage==1){
+            require(status=="Cancelled."&&read(u.output).empty()&&read(u.alternative).empty()&&u.cancel_requested,
+                    "Cancellation exposed a result or did not restore controls.");
+            std::puts("wayland_nmt_cancel_delivery=passed");
+            c.stage=2;submit("Good morning.\nGood morning.");
+        }else if(c.stage==2){
+            require(status.starts_with("Translation complete.")&&read(u.output)==c.first,"Post-cancellation recovery failed.");
+            c.stage=3;release_models(nullptr,&u);
+            require(u.busy,"Release was not submitted.");
+            c.awaiting=true;
+        }else if(c.stage==3){
+            require(status.starts_with("Resident model weights released.")&&read(u.output)==c.first,"Release changed visible output or failed.");
+            c.stage=4;gtk_check_button_set_active(u.retain_model,FALSE);
+            submit("Good morning.\nGood morning.");
+        }else{
+            require(status.starts_with("Translation complete.")&&read(u.output)==c.first,"Reload after release failed.");
+            std::puts("wayland_nmt_recovery_and_reload=passed");
+            finish_nmt_check(c,true,"");return G_SOURCE_REMOVE;
+        }
+    }catch(const std::exception& e){finish_nmt_check(c,false,e.what());}
+    catch(...){finish_nmt_check(c,false,"Unexpected diagnostic failure.");}
+    return G_SOURCE_REMOVE;
+}
+gboolean check_wayland_nmt(gpointer data){
+    auto* app=GTK_APPLICATION(data);
+    auto* window=gtk_application_get_active_window(app);
+    if(!window){auto* windows=gtk_application_get_windows(app);if(windows)window=GTK_WINDOW(windows->data);}
+    auto* u=window?static_cast<Ui*>(g_object_get_data(G_OBJECT(window),"uft-ui")):nullptr;
+    if(!u||!gtk_widget_get_mapped(GTK_WIDGET(window))||
+       std::string_view(G_OBJECT_TYPE_NAME(gtk_widget_get_display(GTK_WIDGET(window))))!="GdkWaylandDisplay"){
+        g_object_set_data(G_OBJECT(app),"uft-wayland-result",GINT_TO_POINTER(9));
+        if(window)gtk_window_destroy(window);
+        g_application_quit(G_APPLICATION(app));return G_SOURCE_REMOVE;
+    }
+    // State belongs to the app, which outlives the mapped test window and
+    // all its status signals. The initial operation is submitted before
+    // installing the observer; delivery only runs after returning to GTK.
+    auto* c=new WaylandNmtCheck{app,u};
+    g_object_set_data_full(G_OBJECT(app),"uft-nmt-check",c,[](gpointer p){delete static_cast<WaylandNmtCheck*>(p);});
+    try{
+        gtk_drop_down_set_selected(u->from,1);gtk_drop_down_set_selected(u->to,1);
+        gtk_drop_down_set_selected(u->mode,0);gtk_drop_down_set_selected(u->nmt_choice,0);
+        gtk_spin_button_set_value(u->cpu_threads,2);gtk_check_button_set_active(u->retain_model,TRUE);
+        gtk_text_buffer_set_text(u->source,"Good morning.\nGood morning.",-1);
+        translate(nullptr,u);
+        if(!u->busy)throw std::runtime_error("Initial translation was not submitted.");
+        c->awaiting=true;
+        g_signal_connect(u->status,"notify::label",G_CALLBACK(+[](GObject* label,GParamSpec*,gpointer p){
+            auto& c=*static_cast<WaylandNmtCheck*>(p);
+            if(!c.awaiting)return;
+            const std::string_view status=gtk_label_get_text(GTK_LABEL(label));
+            if(c.ui->busy){
+                if(status.starts_with("Translation work budget: ")){
+                    if(c.stage==0)c.saw_progress=true;
+                    if(c.stage==1&&!c.ui->cancel_requested)cancel(nullptr,c.ui);
+                }
+                return;
+            }
+            c.awaiting=false;
+            // Do not submit a new job or destroy a window inside deliver().
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,advance_nmt_check,&c,nullptr);
+        }),c);
+    }catch(const std::exception& e){finish_nmt_check(*c,false,e.what());}
+    catch(...){finish_nmt_check(*c,false,"Unexpected initialization failure.");}
+    return G_SOURCE_REMOVE;
+}
+#endif
 }
 int main(int argc, char** argv) {
     ::umask(0077);
     const bool diagnostic=argc==2&&std::string_view(argv[1])=="--check-startup";
     const bool wayland_check=argc==2&&std::string_view(argv[1])=="--check-wayland";
+    const bool nmt_check=argc==3&&std::string_view(argv[1])=="--check-wayland-nmt"&&std::string_view(argv[2])=="--accept-model-terms";
+#ifndef UFT_HAVE_NMT
+    if(nmt_check)return 2;
+#endif
+    const bool gui_check=wayland_check||nmt_check;
     auto finish=[&](int code,const char* message){
         // Explicit terminal diagnostic only; ordinary launches write no
         // application log, and these fixed messages contain no user paths.
-        if(diagnostic||wayland_check)std::fprintf(code?stderr:stdout,"%s\n",message);
+        if(diagnostic||gui_check)std::fprintf(code?stderr:stdout,"%s\n",message);
         return code;
     };
     const char* home=std::getenv("HOME");
@@ -1002,8 +1124,15 @@ int main(int argc, char** argv) {
             g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,check_wayland_ui,g_object_ref(a),g_object_unref);
         }),nullptr);
     }
-    const int status=g_application_run(G_APPLICATION(app),wayland_check?1:argc,argv);
+#ifdef UFT_HAVE_NMT
+    if(nmt_check){
+        g_signal_connect_after(app,"activate",G_CALLBACK(+[](GtkApplication* a,gpointer){
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,check_wayland_nmt,g_object_ref(a),g_object_unref);
+        }),nullptr);
+    }
+#endif
+    const int status=g_application_run(G_APPLICATION(app),gui_check?1:argc,argv);
     const int checked=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(app),"uft-wayland-result"));
     g_object_unref(app);
-    return wayland_check?(status?status:(checked?checked-1:7)):status;
+    return gui_check?(status?status:(checked?checked-1:7)):status;
 }

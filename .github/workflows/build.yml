@@ -162,6 +162,9 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends weston dbus-daemon strace
           bash scripts/check-wayland-ui.sh build/UndefinedFantasticTranslation-preview-x86_64.AppImage
+          if [[ -d "$RUNNER_TEMP/uft-smoke-home/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8" ]]; then
+            bash scripts/check-wayland-ui.sh build/UndefinedFantasticTranslation-preview-x86_64.AppImage --accept-noncommercial-license "$RUNNER_TEMP/uft-smoke-home/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
+          fi
       - name: Upload compiled preview
         uses: actions/upload-artifact@v4
         with:

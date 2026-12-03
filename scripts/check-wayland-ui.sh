@@ -2,7 +2,17 @@
 # Development-only test. No compositor/trace tooling is shipped in AppImage.
 set -euo pipefail
 umask 077
-[[ $# == 1 ]] || { echo 'Usage: check-wayland-ui.sh /path/to/trusted.AppImage' >&2; exit 2; }
+[[ $# == 1 || ( $# == 3 && "$2" == --accept-noncommercial-license ) ]] || {
+    echo 'Usage: check-wayland-ui.sh /path/to/trusted.AppImage [--accept-noncommercial-license /path/to/registered-nllb-package]' >&2; exit 2;
+}
+nmt=0
+args=(--check-wayland)
+if [[ $# == 3 ]]; then
+    nmt=1
+    fixture=$(realpath -- "$3")
+    [[ -d "$fixture" ]] || exit 2
+    args=(--check-wayland-nmt --accept-model-terms)
+fi
 app=$(realpath -- "$1")
 tmp=$(mktemp -d)
 pid=
@@ -12,6 +22,17 @@ cleanup(){
 }
 trap cleanup EXIT
 mkdir -m700 "$tmp/home" "$tmp/runtime"
+if (( nmt )); then
+    mkdir -m700 -p "$tmp/home/.UndefinedFantasticTranslation/Models/NMT"
+    # Copy only the known data assets, not an arbitrary directory tree.
+    dest="$tmp/home/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
+    mkdir -m700 "$dest"
+    for asset in config.json model.bin sentencepiece.bpe.model shared_vocabulary.json; do
+        [[ -f "$fixture/$asset" && ! -L "$fixture/$asset" ]] || exit 2
+        cp --reflink=auto -- "$fixture/$asset" "$dest/$asset"
+        chmod 600 "$dest/$asset"
+    done
+fi
 (cd "$tmp" && timeout 90 "$app" --appimage-extract >/dev/null)
 export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime" WAYLAND_DISPLAY=uft-test
 unset DISPLAY WAYLAND_SOCKET XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
@@ -27,14 +48,20 @@ for i in $(seq 1 100); do
 done
 [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] || { cat "$tmp/weston.log"; exit 1; }
 # AF_UNIX compositor/session traffic is expected. This checks only
-# attempted IPv4/IPv6 connect/sendto/sendmsg syscalls in the traced app.
-timeout 40 dbus-run-session -- strace -f -qq -e trace=connect,sendto,sendmsg \
-    -o "$tmp/network.trace" "$tmp/squashfs-root/AppRun" --check-wayland
-if grep -E 'sa_family=AF_INET6?[,}]' "$tmp/network.trace" >/dev/null; then
-    echo 'Unexpected IPv4/IPv6 socket destination in model-free GUI diagnostic.' >&2
+# attempted IPv4/IPv6 socket creation and decoded destinations in the traced app.
+timeout 90 dbus-run-session -- strace -f -qq -e trace=socket,connect,sendto,sendmsg,sendmmsg \
+    -o "$tmp/network.trace" "$tmp/squashfs-root/AppRun" "${args[@]}"
+matched=0
+grep -E 'socket\(AF_INET6?,|sa_family=AF_INET6?[,}]' "$tmp/network.trace" >/dev/null || matched=$?
+if (( matched != 1 )); then
+    echo 'Unexpected IPv4/IPv6 socket attempt/destination or unreadable GUI trace.' >&2
     exit 1
 fi
-echo 'wayland_model_free_inet_destination_check=passed'
+if (( nmt )); then
+    echo 'wayland_nmt_inet_destination_check=passed'
+else
+    echo 'wayland_model_free_inet_destination_check=passed'
+fi
 
 # Final-state check of a fresh disposable HOME, not a trace of transient
 # writes or paths outside HOME. No user preferences are present.
@@ -47,7 +74,11 @@ if [[ -n "$outside" ]]; then
 fi
 dictionary=$(find "$root/Dictionaries" -mindepth 1 -print -quit)
 if [[ -e "$root/Config/preferences-v1" || -L "$root/Config/preferences-v1" || -n "$dictionary" ]]; then
-    echo 'Model-free GUI unexpectedly persisted settings or dictionary data.' >&2
+    echo 'GUI diagnostic unexpectedly persisted settings or dictionary data.' >&2
     exit 1
 fi
-echo 'wayland_model_free_home_final_state_check=passed'
+if (( nmt )); then
+    echo 'wayland_nmt_home_final_state_check=passed'
+else
+    echo 'wayland_model_free_home_final_state_check=passed'
+fi
