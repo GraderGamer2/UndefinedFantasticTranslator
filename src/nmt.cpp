@@ -109,6 +109,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
     if (!g_utf8_validate(request.text.data(), static_cast<gssize>(request.text.size()), nullptr)) return fail("Source text must be valid UTF-8 without embedded NULs.");
     struct Retention { NllbEngine& self; bool retain; ~Retention(){if(!retain) self.unload();} } retention{*this, request.resources.retain_model};
     try {
+        check_stop(stop);
         load(marian?marian_path_:path_, request.resources, stop, {});
         auto& target_tokenizer=marian?*impl_->target_tokenizer:impl_->tokenizer;
         std::string output;
@@ -205,6 +206,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                             if(part.separator.empty()&&i+1<chunks.size()&&request.target!="ja"&&request.target!="zh-Hans")
                                 append(" ");
                             if(progress)progress(static_cast<double>(pos+start+(part.text.data()-body.data())+part.text.size())/request.text.size());
+                            check_stop(stop);
                         }
                     }
                 }
@@ -217,7 +219,9 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                     append(std::string_view(request.text).substr(pos++,1));
             }
             if (progress) progress(static_cast<double>(pos) / request.text.size());
+            check_stop(stop);
         }
+        check_stop(stop);
         Result r;
         r.text = std::move(output);
         if(marian)r.warnings.emplace_back("Experimental OPUS-MT English-to-Indonesian model; broader quality and upstream tokenizer parity are not yet verified.");

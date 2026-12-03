@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Long-document and multilingual runtime diagnostics (unreleased)
+
+- Build #27 passed all 19 native regression tests, live exact-repository search, original NLLB smoke (5/5, chrF2 86.501, zero structural flags), extended en→id (12/12, chrF2 75.923, one structural flag), packaging. Artifact 15693271809 (21,825,473 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47050897917 . Live multi-page search remains unverified; corpus scores are not comparable.
+
+- Close NMT cancellation gap before model loading/reuse and after the last progress callback, returning cancellation without pending output. Add short real-model final-progress cancellation regression to existing smoke.
+- Add explicit development-only NLLB long-document diagnostic using actual pinned SentencePiece tokenizer, >510-token line, exact independent-chunk assembly comparison, CRLF/whitespace, progress and context-loss warning, mid-document cancellation. No decoding changes. Opt-in CI diagnostic is nonblocking until real-model behavior is established.
+- Add five project-authored aligned Japanese, German, Norwegian Bokmal/Nynorsk and Arabic reference rows and a 12-direction English↔language NLLB diagnostic script. Reports separate coverage/structural/chrF2 results; no additional weights or runtime dependencies. These fixtures are illustrative, unreviewed and not representative. Shell syntax and mocked all-12-direction success/failure handling passed locally; exact script Git blob e8840e0411ed53e613dbed579d729eda61af29eb matched. Integrated compile and actual long-document/multilingual results pending.
+
 ## 2026-12-03 — Bounded online model discovery and extended reference fixtures (unreleased)
 
 - Build #26 passed 18 native tests, startup diagnostic, NLLB smoke (chrF2 86.501) and packaging; artifact 15691229038 (21,858,118 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47049204030 .

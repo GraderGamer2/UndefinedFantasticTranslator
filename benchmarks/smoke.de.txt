@@ -1,0 +1,5 @@
+Guten Morgen.
+Die CPU hat 8 Kerne.
+Bitte schließen Sie das Fenster.
+Die Besprechung beginnt morgen.
+Ich bin nicht einverstanden.

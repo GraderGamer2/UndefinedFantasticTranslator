@@ -104,6 +104,20 @@ jobs:
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
           ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/extended.en.txt benchmarks/extended.id.txt 2 Q4_K_M 0
+      - name: Long NMT document and cancellation diagnostic (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[long-nmt]') && contains(github.event.head_commit.message, '[nmt-smoke]')
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          export HOME="$RUNNER_TEMP/uft-smoke-home"
+          ./build/uft_nmt_long_smoke --accept-model-terms "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
+      - name: Multilingual synthetic reference diagnostic (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[multilingual-eval]') && contains(github.event.head_commit.message, '[nmt-smoke]')
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          export HOME="$RUNNER_TEMP/uft-smoke-home"
+          bash scripts/check-multilingual.sh build/uft_benchmark
       - name: Marian runtime and model manager smoke (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[marian-runtime]')
         timeout-minutes: 10

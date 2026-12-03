@@ -62,6 +62,15 @@ int main(int argc, char** argv) {
             if(!valid)std::cerr<<"Over-budget unbreakable line was not rejected.\n";
         }
         if(argc==2 && valid) {
+            r.source="en";r.target="id";r.text="Good morning.";
+            std::stop_source final_stop;
+            const auto interrupted=engine.translate(r,final_stop.get_token(),[&](double f){
+                if(f>=1.0)final_stop.request_stop();
+            });
+            valid=interrupted.cancelled&&interrupted.text.empty()&&interrupted.error.empty();
+            if(!valid)std::cerr<<"NMT final-progress cancellation was ignored.\n";
+        }
+        if(argc==2 && valid) {
             // Diagnostic only: process CPU time during a quiet retained-model interval.
             // No timing threshold for shared CI and no app-runtime timer.
             struct rusage before{},after{};
