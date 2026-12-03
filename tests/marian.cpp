@@ -16,9 +16,28 @@ int main(int argc,char** argv){
         uft::ModelManager manager(storage.root());
         const auto index=uft::catalog::marian_index;
         auto require=[](bool ok){if(!ok)throw std::runtime_error("Marian runtime regression");};
+        // Interrupt the native HTTPS download after small metadata assets
+        // and a few MB of weights. Assert real partial bytes, then resume.
+        // This exercises both redirect handling and the Content-Range path.
+        std::stop_source stop;
+        auto interrupted=manager.download(index,true,stop.get_token(),[&](double f){
+            if(f>=0.05)stop.request_stop();
+        });
+        if(!interrupted.error.empty())throw std::runtime_error("Initial transfer: "+interrupted.error);
+        require(interrupted.cancelled);
+        const auto dest=uft::catalog::installed(storage.root(),index);
+        const auto partial=dest.parent_path()/".uft-marian-partial";
+        require(!std::filesystem::exists(dest));
+        require(std::filesystem::file_size(partial/"config.json")==uft::catalog::marian_assets[0].size);
+        require(std::filesystem::file_size(partial/"shared_vocabulary.json")==uft::catalog::marian_assets[1].size);
+        const auto bytes=std::filesystem::file_size(partial/"model.bin");
+        require(bytes>0&&bytes<uft::catalog::marian_assets[2].size);
+        std::cout<<"marian_interrupted_partial_bytes="<<bytes<<'\n';
         const auto result=manager.download(index,true,{},{});
         if(!result.error.empty())throw std::runtime_error(result.error);
         require(!result.cancelled&&manager.inspect(index,{}).text.starts_with("Installed"));
+        require(!std::filesystem::exists(partial));
+        std::cout<<"marian_live_resume=passed\n";
         uft::NllbEngine engine(uft::catalog::installed(storage.root(),0),uft::catalog::installed(storage.root(),index));
         uft::Controller c(&engine);
         uft::Request r;r.source="en";r.target="id";r.text="Good morning.";

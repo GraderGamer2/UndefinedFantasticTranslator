@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Redirect-safe model transfer and live resume regression (unreleased)
+
+- Build #17 failed only at the new live Marian runtime/model-manager smoke: libcurl returned "Maximum file size exceeded". Compilation, all 13 offline CTest cases, real NLLB smoke and benchmark succeeded; packaging was skipped. https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47035004478 .
+- Likely redirect Content-Length exceeded the tiny registered asset cap (asset not identified by original diagnostic). Locally reproduced the failure mechanism using libcurl 8.10.1 and a loopback HTTP fixture: a 512-byte 302 redirect body followed by a 223-byte final asset returns exit 63 with a 223-byte max-file-size option; without it, retrieval succeeds with exactly 223 bytes. This is a controlled reproduction, not verification against Hugging Face. Replace CURLOPT_MAXFILESIZE_LARGE in model download with the existing hard cumulative final-body write limit; explicitly flag overflow and roll back newly written bytes. HTTPS-only redirects, exact length/SHA-256 and final status/Content-Range validation remain mandatory. Asset-specific error context and HTTP status added without logging signed URLs.
+- Extend explicit live Marian smoke to cancel during weight download, assert verified-size metadata and nonempty incomplete weight staging, resume through native manager, verify installation, run translation, reject unsupported pairs, release and remove. CI verification pending. No new dependency or inference parameter changes.
+
+
 ## 2026-12-03 — Experimental OPUS-MT runtime (unreleased)
 
 - Build #16 passed all 13 CTest tests and real NLLB smoke; artifact 15686076565 (21,914,241 compressed bytes). https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47034328070 .

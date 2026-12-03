@@ -118,3 +118,5 @@ runtime adapter selection/manager integration and reverse direction
 remain pending.
 
 Runtime preview: the exact build #15 manifest is now registered for explicit experimental English→Indonesian use. The adapter and native download/verify/remove path require new CI verification. This does not assert upstream parity or representative quality; NLLB remains default.
+
+Build #17 compiled the experimental runtime and passed all offline tests, but the live native model-manager smoke failed before inference with libcurl's maximum-file-size error. The next commit corrects redirect-sensitive size checking and extends the smoke to require an interrupted real transfer and resume. The successful build #15 development probe remains the evidence for actual Marian inference until the runtime smoke passes.

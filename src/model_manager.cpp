@@ -134,12 +134,14 @@ void transfer(CURL* c,std::stop_token stop) {
 struct Sink {
     int fd; std::uintmax_t written,cap; std::stop_token stop;
     const Progress* progress; int last=-1;
+    bool overflow=false;
 };
 size_t write_file(char* data,size_t size,size_t count,void* ptr) noexcept {
     auto& s=*static_cast<Sink*>(ptr);
-    if(size && count>SIZE_MAX/size)return 0;
+    if(s.stop.stop_requested())return 0;
+    if(size&&count>SIZE_MAX/size){s.overflow=true;return 0;}
     const size_t n=size*count;
-    if(s.stop.stop_requested()||n>s.cap-s.written)return 0;
+    if(s.written>s.cap||n>s.cap-s.written){s.overflow=true;return 0;}
     size_t pos=0;
     while(pos<n) {
         const auto k=::write(s.fd,data+pos,n-pos);
@@ -172,10 +174,20 @@ void download_file(const fs::path& p,const std::string& url,std::string_view has
     Sink sink{fd.fd,offset,cap,stop,&progress};
     option(c.get(),CURLOPT_WRITEFUNCTION,&write_file);
     option(c.get(),CURLOPT_WRITEDATA,&sink);
-    option(c.get(),CURLOPT_MAXFILESIZE_LARGE,static_cast<curl_off_t>(cap));
+    // CURLOPT_MAXFILESIZE_LARGE can reject a redirect's own Content-Length
+    // before following it (especially for tiny JSON assets). The final-body
+    // write callback enforces the exact cumulative staging limit instead.
+    // The callback never writes redirect/error payloads as a verified asset;
+    // HTTP status/range, exact byte count and SHA-256 remain mandatory.
     if(offset)option(c.get(),CURLOPT_RESUME_FROM_LARGE,static_cast<curl_off_t>(offset));
     const auto code=curl_easy_perform(c.get());
     long status=0; curl_easy_getinfo(c.get(),CURLINFO_RESPONSE_CODE,&status);
+    if(sink.overflow){
+        if(::ftruncate(fd.fd,static_cast<off_t>(offset))!=0)
+            throw std::runtime_error("Cannot roll back oversized response.");
+        check(stop);
+        throw std::runtime_error("Response exceeds registered asset size; original partial retained.");
+    }
     // Inspect the final response, not a redirect or proxy response. libcurl
     // 7.83+ exposes the received headers of the last request.
     if(offset&&status==206){
@@ -197,7 +209,7 @@ void download_file(const fs::path& p,const std::string& url,std::string_view has
         if(::ftruncate(fd.fd,0)!=0)throw std::runtime_error("Cannot reset rejected resume.");
         throw std::runtime_error("Server rejected resume. Partial file reset; click Download again.");
     }
-    if(code!=CURLE_OK)throw std::runtime_error(std::string("Download interrupted; partial kept: ")+curl_easy_strerror(code));
+    if(code!=CURLE_OK)throw std::runtime_error(std::string("Download interrupted; partial kept: ")+curl_easy_strerror(code)+" (HTTP "+std::to_string(status)+").");
     if(status!=(offset?206:200))throw std::runtime_error("Unexpected download response.");
     if(!valid_hash(fd.fd,hash,exact,cap,stop)) {
         if(::ftruncate(fd.fd,0)!=0)throw std::runtime_error("Cannot reset corrupt download.");
@@ -299,14 +311,16 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
             for(const auto& a:assets) {
                 check(stop);
                 const Progress report=[&](double f){if(progress)progress((done+f*a.size)/total);};
-                download_file(stage/a.name,url(repo,rev,a.name),a.sha,a.size,a.size,stop,report);
+                try{download_file(stage/a.name,url(repo,rev,a.name),a.sha,a.size,a.size,stop,report);}
+                catch(const std::exception& e){throw std::runtime_error(std::string(a.name)+": "+e.what());}
                 done+=a.size;
             }
             check(stop); publish(stage,dest);
         } else {
             const auto& a=hymt::models[index-1];
             const auto stage=dest.parent_path()/("."+std::string(a.filename)+".partial");
-            download_file(stage,url(catalog::hymt_repo,hymt::revision,a.filename),a.sha256,a.size,a.size,stop,progress);
+            try{download_file(stage,url(catalog::hymt_repo,hymt::revision,a.filename),a.sha256,a.size,a.size,stop,progress);}
+            catch(const std::exception& e){throw std::runtime_error(std::string(a.filename)+": "+e.what());}
             check(stop);publish(stage,dest);
         }
         // Publication is the commit point. A late stop or progress callback

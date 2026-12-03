@@ -21,7 +21,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. Build #4 passed, including actual NLLB inference and AppImage packaging.
 - [x] Initial model-family review of OPUS-MT, NLLB and MADLAD-400; see docs/model-candidates.md.
 - [x] Development-only native Marian English→Indonesian candidate probe, pinned Git/LFS validation script and illustrative comparison; build #15 passed candidate manifest verification and native inference (5/5, chrF2 77.300, median 27.898 ms, peak RSS 117224 KiB); upstream parity and substantive evaluation pending.
-- [x] Experimental pinned OPUS-MT English→Indonesian runtime adapter and model manager integration; new CI pending.
+- [x] Experimental pinned OPUS-MT English→Indonesian runtime adapter and model manager integration; build #17 compiled and passed offline tests, live download failed at libcurl maximum-file-size check. Redirect-safe correction and live interruption/resume smoke added; integrated verification pending.
 - [ ] Verify upstream tokenizer/conversion parity, reverse-direction and additional model adapters, real reference comparisons before selecting a default.
 - [x] Experimental NLLB adapter: lazy model loading, exact package size/SHA-256 checks, explicit language mapping, no silent truncation, preserved line separators, bounded single-job execution, beam search and optional model smoke test.
 - [x] Optional offline CLD2 automatic source detection with explicit abstention, supported-language mapping and controller integration; build #13 passed integrated detector and real auto-source NLLB smoke; multilingual accuracy evaluation pending.
@@ -42,7 +42,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Native resumable/cancellable HTTPS download, private staging, bounded writes, SHA-256, no-replace publish, installed verification and confirmed deletion; build #6 compiled and passed offline regressions; live verification pending.
 - [x] Native local GGUF picker and cancellable streaming verified import; build #9 passed offline regression tests; valid-file import and native dialog behavior pending.
 - [x] Model-specific language coverage and selected-pair compatibility indicators compiled in build #9.
-- [x] Strict resumed Content-Range validation and bounded integrity reads; late-cancellation commit semantics and unit regressions; build #16 passed, live resume pending.
+- [x] Strict resumed Content-Range validation and bounded integrity reads; late-cancellation commit semantics and unit regressions; build #16 passed, redirect-safe final-payload cap and explicit live interruption/resume smoke added after build #17; new CI pending.
 - [ ] Full language filtering, paginated search, live network/resume regression and on-device UX tests.
 - [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
