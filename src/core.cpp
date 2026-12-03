@@ -82,5 +82,8 @@ void Storage::redirect_caches() const {
     env("HF_HOME", root_ / "Cache/HuggingFace"); env("HF_HUB_CACHE", root_ / "Cache/HuggingFace/hub");
     env("HUGGINGFACE_HUB_CACHE", root_ / "Cache/HuggingFace/hub");
     env("HF_HUB_DISABLE_TELEMETRY", "1"); env("DO_NOT_TRACK", "1");
+    // OpenMP workers should block rather than spin after inference.
+    env("OMP_WAIT_POLICY", "PASSIVE"); env("GOMP_SPINCOUNT", "0");
+    env("DNNL_VERBOSE", "0"); env("ONEDNN_VERBOSE", "0");
 }
 }

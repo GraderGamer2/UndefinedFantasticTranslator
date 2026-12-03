@@ -10,13 +10,15 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Zen 3 release flags and CMake IPO configuration; core locally compiled directly with GCC 14 and LTO.
 - [x] Local core tests for storage, symlink rejection, missing backends, cancellation and concurrent-submission rejection.
 - [ ] Verify full GUI compilation, Wayland launch, CJK/RTL/IME/clipboard, filesystem writes, and idle wakeups on Debian 13.
-- [ ] Connect worker completions and progress to the GUI main context with safe cancellation/shutdown.
+- [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
+- [ ] Wire granular progress reporting and test lifecycle on Wayland.
 - [ ] Add settings, model selectors, status and explicit startup error handling.
 
 ## Phase 2 — NMT
-- [ ] Pin and build CTranslate2 CPU-only with AMD-compatible oneDNN and quantization support; no Python runtime.
+- [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; CI build verification pending.
 - [ ] Evaluate Marian/OPUS-MT, NLLB-200 and MADLAD-400 for model/license/tokenizer/language compatibility; benchmark before selecting a default.
-- [ ] Implement model loading, detection, tokenizer, language mapping, NMT-only inference and multilingual correctness tests.
+- [x] Experimental NLLB adapter: lazy model loading, exact package size/SHA-256 checks, explicit language mapping, no silent truncation, preserved line separators, bounded single-job execution, beam search and optional model smoke test.
+- [ ] Run real-model smoke and tokenizer parity tests, automatic language detection, paragraph/sentence segmentation, broader language coverage and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
 
 ## Phase 3 — LLM
 - [ ] Pin llama.cpp CPU/Vulkan only, no server/examples/training/telemetry.
@@ -45,8 +47,9 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [ ] Cached GitHub Actions build and GUI compilation verification.
-- [ ] Single AppImage with no model weights, bundled runtime dependency/license audit.
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; new run pending.
+- [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
+- [ ] Verify preview packaging, runtime dependency/license audit and launch on Debian 13.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.
 
 Future document/OCR/subtitle/screen translation is out of initial scope.

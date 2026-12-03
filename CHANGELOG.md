@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03 — Experimental NMT and native preview build (unreleased)
+
+- Verified prior foundation CI build #1 succeeded: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47008033282.
+- Implemented experimental NLLB-200 CPU INT8 adapter using pinned CTranslate2 v4.6.0, oneDNN and SentencePiece. Restricts loading to the explicitly registered four-file model package with published sizes and hashes. Uses lazy loading, reusable retained model, beam search, explicit source/target language mapping and refuses silent truncation/incomplete results.
+- Connected GUI translation to the blocking worker, marshaled completion to the GTK main context, enabled cooperative cancel and deferred close; disabled input controls during translation. Set passive OpenMP wait policy and quiet CT2/oneDNN runtime configuration. No measured speed or idle-power improvement yet.
+- Added explicit, noncommercial-license-acknowledged model setup script; no app-initiated downloads or Python. Added missing-model regression and optional real-model smoke test.
+- Reworked CI to use a pinned standard Ubuntu 24.04 build baseline, compiled CT2 SDK cache, application ccache, hash-pinned AppImage packager/runtime and downloadable preview artifact. No weights bundled, no public release.
+- New native dependencies, real-model inference, AppImage packaging, and GTK lifecycle behavior are not verified locally (sandbox has no network/GTK/CT2/SentencePiece headers). The subsequent CI run is the initial compilation gate. The first preview commit opts into the real-model smoke test using [nmt-smoke]; subsequent push builds avoid the 630 MB transfer unless explicitly opted in. Accuracy, multilingual tokenizer parity, target GNOME/Wayland launch, power and filesystem audit, license review and full distribution remain pending.
+
 ## 2026-12-03 — Initial foundation (unreleased)
 
 - Established repository and preserved full development handoff in AGENTS.md.

@@ -1,39 +1,93 @@
-name: Foundation build
+name: Native translator preview
 on:
   workflow_dispatch:
+    inputs:
+      model_smoke:
+        description: "Download the licensed 630 MB experimental NLLB package and test inference"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'scripts/**'
+      - 'packaging/**'
       - 'CMakeLists.txt'
       - '.github/workflows/build.yml'
 permissions:
   contents: read
 concurrency:
-  group: foundation-${{ github.ref }}
+  group: translator-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CT2_REV: 617405f4b050e994e829d527da6caa0e0030afe7
+      CT2_PREFIX: ${{ github.workspace }}/.deps/ct2
+      CCACHE_DIR: ${{ github.workspace }}/.deps/ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v4
       - name: Install native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache
-      - uses: actions/cache@v4
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache libdnnl-dev libsentencepiece-dev nlohmann-json3-dev curl
+      - name: Cache compiled CTranslate2 SDK
+        id: ct2-cache
+        uses: actions/cache@v4
         with:
-          path: ~/.cache/ccache
-          key: foundation-ccache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'tests/**') }}
+          path: .deps/ct2
+          key: ct2-ubuntu2404-v1-${{ env.CT2_REV }}-${{ hashFiles('.github/workflows/build.yml') }}
+      - name: Cache application compiler objects
+        uses: actions/cache@v4
+        with:
+          path: .deps/ccache
+          key: uft-noble-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'tests/**') }}
           restore-keys: |
-            foundation-ccache-${{ runner.os }}-${{ runner.arch }}-
+            uft-noble-${{ runner.arch }}-
+      - name: Build pinned CPU inference library
+        if: steps.ct2-cache.outputs.cache-hit != 'true'
+        run: |
+          git init "$RUNNER_TEMP/ct2"
+          git -C "$RUNNER_TEMP/ct2" remote add origin https://github.com/OpenNMT/CTranslate2.git
+          git -C "$RUNNER_TEMP/ct2" fetch --depth=1 origin "$CT2_REV"
+          git -C "$RUNNER_TEMP/ct2" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/ct2" submodule update --init --recursive --depth=1
+          cmake -S "$RUNNER_TEMP/ct2" -B "$RUNNER_TEMP/ct2-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$CT2_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DWITH_MKL=OFF -DWITH_DNNL=ON -DWITH_CUDA=OFF -DWITH_CUDNN=OFF \
+            -DOPENMP_RUNTIME=COMP -DBUILD_CLI=OFF -DBUILD_TESTS=OFF -DBUILD_SHARED_LIBS=ON \
+            -DENABLE_PROFILING=OFF -DCMAKE_CXX_FLAGS="-march=znver3 -mtune=znver3"
+          cmake --build "$RUNNER_TEMP/ct2-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/ct2-build"
+          install -Dm644 "$RUNNER_TEMP/ct2/LICENSE" "$CT2_PREFIX/share/uft-licenses/ctranslate2-LICENSE"
+          install -Dm644 "$RUNNER_TEMP/ct2/third_party/spdlog/LICENSE" "$CT2_PREFIX/share/uft-licenses/spdlog-LICENSE"
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Compile
         run: cmake --build build --parallel 2
-      - name: Test
+      - name: Test core and missing-model handling
         run: ctest --test-dir build --output-on-failure
+      - name: Real-model inference smoke test (explicit opt-in)
+        if: (github.event_name == 'workflow_dispatch' && inputs.model_smoke) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nmt-smoke]'))
+        run: |
+          export HOME="$RUNNER_TEMP/uft-smoke-home"
+          mkdir -m 700 "$HOME"
+          bash scripts/fetch-test-model.sh --accept-noncommercial-license
+          ./build/uft_nmt_smoke "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
+      - name: Package preview AppImage
+        run: bash scripts/package-appimage.sh build "$CT2_PREFIX"
+      - name: Upload compiled preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: UndefinedFantasticTranslation-preview-x86_64
+          path: |
+            build/UndefinedFantasticTranslation-preview-x86_64.AppImage
+            build/UndefinedFantasticTranslation-preview-x86_64.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
       - name: Cache statistics
         run: ccache --show-stats

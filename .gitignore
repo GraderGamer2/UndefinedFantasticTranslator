@@ -7,3 +7,5 @@
 *.gguf
 *.safetensors
 *.part
+
+/.deps/

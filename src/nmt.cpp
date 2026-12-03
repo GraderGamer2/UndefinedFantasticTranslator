@@ -1,0 +1,183 @@
+#include "nmt.hpp"
+#include <ctranslate2/translator.h>
+#include <ctranslate2/logging.h>
+#include <sentencepiece_processor.h>
+#include <glib.h>
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <stdexcept>
+#include <string_view>
+
+namespace uft {
+namespace {
+namespace fs = std::filesystem;
+struct Asset { const char* name; std::uintmax_t size; const char* sha; };
+// Explicit experimental compatibility registry entry. Source: osa911's
+// published manifest at revision 46858753dbaf8eb5e21bb6f0037c3b90851e090a.
+// Hashes check the exact bytes, not translation quality or model trust.
+constexpr std::array assets{
+    Asset{"model.bin", 619704329, "ca3362e6e81906c0cf9c33bd6917674222c71d69617d0afb18507ce0b6c2e2e8"},
+    Asset{"sentencepiece.bpe.model", 4852054, "14bb8dfb35c0ffdea7bc01e56cea38b9e3d5efcdcb9c251d6b40538e1aab555a"},
+    Asset{"shared_vocabulary.json", 5921176, "af53bfd0e6f726209e7325e45b87ab3b14e5856f7d42d7b9be91de3287c45267"},
+    Asset{"config.json", 223, "8f6496adfc930cbfecbe8281112197705c488fab47d34b4829b06d7f478909af"}
+};
+constexpr std::array pairs{
+    std::pair{"en","eng_Latn"}, std::pair{"id","ind_Latn"},
+    std::pair{"ja","jpn_Jpan"}, std::pair{"de","deu_Latn"},
+    std::pair{"nb","nob_Latn"}, std::pair{"nn","nno_Latn"},
+    std::pair{"zh-Hans","zho_Hans"}, std::pair{"ko","kor_Hang"},
+    std::pair{"ar","arb_Arab"}, std::pair{"fr","fra_Latn"},
+    std::pair{"es","spa_Latn"}
+};
+std::string code(std::string_view lang) {
+    for (auto [a,b] : pairs) if (lang == a) return b;
+    return {};
+}
+struct Cancelled {};
+void check_stop(std::stop_token stop) { if (stop.stop_requested()) throw Cancelled{}; }
+Result fail(std::string message) { Result r; r.error = std::move(message); return r; }
+Result cancelled() { Result r; r.cancelled = true; return r; }
+void verify(const fs::path& dir, std::stop_token stop) {
+    if (!fs::is_directory(fs::symlink_status(dir)))
+        throw std::runtime_error("Install the approved NLLB model first (see Model setup in README).");
+    for (const auto& item : fs::directory_iterator(dir)) {
+        if (std::none_of(assets.begin(), assets.end(), [&](const Asset& a) { return item.path().filename() == a.name; }))
+            throw std::runtime_error("Unexpected model file; use the exact approved package.");
+    }
+    // Reused buffer and streaming digest keep verification memory bounded.
+    std::array<char, 128 * 1024> buffer{};
+    for (const auto& asset : assets) {
+        check_stop(stop);
+        const auto path = dir / asset.name;
+        if (!fs::is_regular_file(fs::symlink_status(path)) || fs::file_size(path) != asset.size)
+            throw std::runtime_error(std::string("Missing or invalid model asset: ") + asset.name);
+        std::ifstream input(path, std::ios::binary);
+        if (!input) throw std::runtime_error("Cannot read model asset.");
+        std::unique_ptr<GChecksum, decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256), g_checksum_free);
+        if (!hash) throw std::runtime_error("Cannot initialize model verification.");
+        while (input.read(buffer.data(), buffer.size()) || input.gcount() > 0) {
+            check_stop(stop);
+            g_checksum_update(hash.get(), reinterpret_cast<const guchar*>(buffer.data()), input.gcount());
+        }
+        if (input.bad() || !input.eof() || std::string_view(g_checksum_get_string(hash.get())) != asset.sha)
+            throw std::runtime_error(std::string("Model integrity check failed: ") + asset.name);
+    }
+}
+}
+struct NllbEngine::Impl {
+    sentencepiece::SentencePieceProcessor tokenizer;
+    std::unique_ptr<ctranslate2::Translator> translator;
+    unsigned threads = 0;
+};
+NllbEngine::NllbEngine(fs::path dir) : path_(std::move(dir)) {}
+NllbEngine::~NllbEngine() = default;
+Capabilities NllbEngine::capabilities() const {
+    Capabilities caps;
+    for (auto [a,b] : pairs) { (void)b; caps.languages.emplace_back(a); }
+    return caps;
+}
+void NllbEngine::unload() noexcept { impl_.reset(); }
+void NllbEngine::load(const fs::path& dir, const Resources& resources, std::stop_token stop, const Progress& progress) {
+    if (dir != path_) throw std::runtime_error("Only the registered NLLB package is supported.");
+    const unsigned threads = std::clamp(resources.cpu_threads, 1u, 16u);
+    if (impl_ && impl_->threads == threads) return;
+    unload(); // Never hold two model copies while changing thread settings.
+    check_stop(stop);
+    verify(dir, stop);
+    auto next = std::make_unique<Impl>();
+    if (!next->tokenizer.Load((dir / "sentencepiece.bpe.model").string()).ok())
+        throw std::runtime_error("Cannot load NLLB tokenizer.");
+    check_stop(stop);
+    ctranslate2::set_log_level(ctranslate2::LogLevel::Off);
+    ctranslate2::models::ModelLoader loader(dir.string());
+    loader.device = ctranslate2::Device::CPU;
+    loader.compute_type = ctranslate2::ComputeType::INT8;
+    ctranslate2::ReplicaPoolConfig config;
+    config.num_threads_per_replica = threads;
+    config.max_queued_batches = 1;
+    next->translator = std::make_unique<ctranslate2::Translator>(loader, config);
+    next->threads = threads;
+    check_stop(stop);
+    impl_ = std::move(next);
+    if (progress) progress(0.0);
+}
+Result NllbEngine::translate(const Request& request, std::stop_token stop, const Progress& progress) {
+    const auto src = code(request.source), dst = code(request.target);
+    if (src.empty() || dst.empty()) return fail("Select explicit supported source and target languages; detection is pending.");
+    if (!request.context.empty()) return fail("This model adapter does not support external context.");
+    if (!g_utf8_validate(request.text.data(), static_cast<gssize>(request.text.size()), nullptr)) return fail("Source text must be valid UTF-8 without embedded NULs.");
+    if (request.text.size() > 128 * 1024) return fail("Input is too large for this preview; translate smaller sections.");
+    struct Retention { NllbEngine& self; bool retain; ~Retention(){if(!retain) self.unload();} } retention{*this, request.resources.retain_model};
+    try {
+        load(path_, request.resources, stop, {});
+        std::string output;
+        std::size_t pos = 0;
+        ctranslate2::TranslationOptions opts;
+        opts.beam_size = 4; // Quality-first; no greedy-only cancellation callback.
+        opts.max_input_length = 0; // Never silently truncate.
+        opts.max_decoding_length = 768;
+        opts.return_end_token = true;
+        opts.end_token = std::string("</s>");
+        std::vector<std::vector<std::string>> prefix{{dst}};
+        while (pos < request.text.size()) {
+            check_stop(stop);
+            const auto end = request.text.find_first_of("\r\n", pos);
+            const auto last = end == std::string::npos ? request.text.size() : end;
+            auto line = std::string_view(request.text).substr(pos, last-pos);
+            const auto start = line.find_first_not_of(" \t");
+            if (start == std::string_view::npos) output.append(line);
+            else {
+                const auto tail = line.find_last_not_of(" \t");
+                auto body = line.substr(start, tail-start+1);
+                std::vector<std::string> pieces;
+                if (!impl_->tokenizer.Encode(std::string(body), &pieces).ok())
+                    return fail("Source tokenization failed.");
+                if (pieces.empty() || pieces.size() > 510)
+                    return fail("A line exceeds the experimental model's 512-token input budget or could not be tokenized. Split it manually.");
+                // Current NLLB tokenizer layout: source language prefix, pieces, EOS.
+                pieces.insert(pieces.begin(), src);
+                pieces.emplace_back("</s>");
+                auto batch = impl_->translator->translate_batch({std::move(pieces)}, prefix, opts);
+                check_stop(stop);
+                if (batch.size() != 1 || batch[0].hypotheses.empty())
+                    return fail("Translation engine returned no candidate.");
+                auto tokens = std::move(batch[0].hypotheses[0]);
+                if (tokens.size() < 3 || tokens.front() != dst || tokens.back() != "</s>")
+                    return fail("Incomplete or invalid translation; no partial result was returned.");
+                tokens.pop_back();
+                tokens.erase(tokens.begin());
+                if (std::any_of(tokens.begin(), tokens.end(), [](const auto& token) {
+                    return token == "<unk>" || token == "<s>" || token == "<pad>" || token == "</s>" || token == "<mask>" ||
+                           std::any_of(pairs.begin(), pairs.end(), [&](const auto& p){ return token == p.second; });
+                })) return fail("Unexpected control or unknown token in translation.");
+                for (const auto& token : tokens) {
+                    const auto id = impl_->tokenizer.PieceToId(token);
+                    if (id == impl_->tokenizer.unk_id() || impl_->tokenizer.IdToPiece(id) != token)
+                        return fail("Translation contains a token outside the SentencePiece vocabulary.");
+                }
+                std::string decoded;
+                if (!impl_->tokenizer.Decode(tokens, &decoded).ok() || decoded.empty())
+                    return fail("Target detokenization failed.");
+                output.append(line.substr(0,start));
+                output.append(decoded);
+                output.append(line.substr(tail+1));
+            }
+            pos = last;
+            if (pos < request.text.size()) {
+                output.push_back(request.text[pos++]);
+                if (output.back() == '\r' && pos < request.text.size() && request.text[pos] == '\n')
+                    output.push_back(request.text[pos++]);
+            }
+            if (progress) progress(static_cast<double>(pos) / request.text.size());
+        }
+        Result r;
+        r.text = std::move(output);
+        return r;
+    } catch (const Cancelled&) { return cancelled(); }
+      catch (const std::exception& e) {
+        // Runtime errors are returned to the UI only; no persistent diagnostics.
+        return stop.stop_requested() ? cancelled() : fail(e.what());
+    }
+}
+}
