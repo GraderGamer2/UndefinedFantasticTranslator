@@ -235,6 +235,40 @@ size_t write_json(char* data,size_t size,size_t count,void* ptr) noexcept {
     if(n>2*1024*1024-s.size())return 0;
     try{s.append(data,n);return n;}catch(...){return 0;}
 }
+fs::path partial_path(const fs::path& dest,size_t index){
+    if(catalog::directory_model(index))return dest.parent_path()/(index==0?".uft-nllb-partial":".uft-marian-partial");
+    return dest.parent_path()/("."+std::string(hymt::models[index-1].filename)+".partial");
+}
+// Size-only accounting: never call an incomplete package verified.
+std::pair<std::uintmax_t,std::uintmax_t> partial_bytes(const fs::path& root,size_t index,std::stop_token stop){
+    const auto dest=catalog::installed(root,index),stage=partial_path(dest,index);
+    std::uintmax_t received=0,total=0;
+    auto size=[&](const fs::path& path,std::uintmax_t limit){
+        check(stop);
+        if(!exists_entry(path))return std::uintmax_t{0};
+        Fd fd(::open(path.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
+        private_regular(fd.fd);
+        const auto n=fd_size(fd.fd);
+        if(n>limit)throw std::runtime_error("Partial asset exceeds its registered size; remove the partial installation.");
+        return n;
+    };
+    if(catalog::directory_model(index)){
+        const auto assets=catalog::directory_assets(index);
+        if(exists_entry(stage)){
+            private_dir(stage);
+            for(const auto& item:fs::directory_iterator(stage)){
+                check(stop);
+                if(std::none_of(assets.begin(),assets.end(),[&](const auto& a){return item.path().filename()==a.name;}))
+                    throw std::runtime_error("Unexpected partial model entry; remove or inspect it manually.");
+            }
+        }
+        for(const auto& a:assets){total+=a.size;received+=size(stage/a.name,a.size);}
+    }else{
+        const auto& a=hymt::models[index-1];
+        total=a.size;received=size(stage,total);
+    }
+    return {received,total};
+}
 bool verify_install(const fs::path& root,size_t index,std::stop_token stop) {
     const auto dest=catalog::installed(root,index);
     if(catalog::directory_model(index)) {
@@ -325,7 +359,12 @@ Result ModelManager::inspect(size_t index,std::stop_token stop) const {
         if(!catalog::valid(index))return fail("Invalid model selection.");
         verify_root(root_);
         Lock lock(root_);
-        if(!exists_entry(catalog::installed(root_,index)))return ok("Not installed. Download to install or resume.");
+        if(!exists_entry(catalog::installed(root_,index))){
+            const auto [received,total]=partial_bytes(root_,index,stop);
+            if(received)return ok("Not installed. Partial download: "+std::to_string(received)+" / "+std::to_string(total)+
+                " bytes present (unverified). Download / resume to verify and install.");
+            return ok("Not installed. Download to install or resume.");
+        }
         if(!verify_install(root_,index,stop))return fail("Installed entry does not match registered model.");
         return ok("Installed and SHA-256 verified.");
     });
@@ -340,6 +379,9 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
             if(verify_install(root_,index,stop))return ok("Already installed and verified.");
             return fail("Existing model entry is invalid; remove it before downloading.");
         }
+        Fd parent(::open(dest.parent_path().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
+        auto result=ok("Model installed and verified. Select the corresponding translation mode.");
+        auto uncertain=ok("Model installed and verified, but directory sync failed; crash durability is uncertain.");
         if(catalog::directory_model(index)) {
             const auto assets=catalog::directory_assets(index);
             const auto repo=index==0?catalog::nllb_repo:catalog::marian_repo;
@@ -358,6 +400,8 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
                 catch(const std::exception& e){throw std::runtime_error(std::string(a.name)+": "+e.what());}
                 done+=a.size;
             }
+            Fd staging(::open(stage.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
+            if(::fsync(staging.fd)!=0)throw std::runtime_error("Cannot sync verified model directory.");
             check(stop); publish(stage,dest);
         } else {
             const auto& a=hymt::models[index-1];
@@ -368,8 +412,9 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
         }
         // Publication is the commit point. A late stop or progress callback
         // must not misreport an installed model as cancelled/failed.
+        const bool durable=::fsync(parent.fd)==0;
         try{if(progress)progress(1.0);}catch(...){}
-        return ok("Model installed and verified. Select the corresponding translation mode.");
+        return durable?std::move(result):std::move(uncertain);
     });
 }
 Result ModelManager::import_gguf(size_t index,const fs::path& source,bool accepted,std::stop_token stop,const Progress& progress) const {
@@ -381,39 +426,39 @@ Result ModelManager::import_gguf(size_t index,const fs::path& source,bool accept
         if(exists_entry(dest))return fail("Model entry already exists; remove it before importing.");
         if(!source.is_absolute())return fail("Select a local absolute file path.");
         const auto& asset=hymt::models[index-1];
-        Fd input(::open(source.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
-        struct stat st{};
-        if(::fstat(input.fd,&st)!=0||!S_ISREG(st.st_mode)||fd_size(input.fd)!=asset.size)
+        if(!fs::is_regular_file(fs::symlink_status(source))||fs::file_size(source)!=asset.size)
             return fail("Selected file does not match the registered GGUF size.");
         if(fs::space(dest.parent_path()).available<asset.size)return fail("Not enough disk space to import the model.");
         auto pattern=(dest.parent_path()/".uft-import.XXXXXX").string();
-        Fd output(::mkstemp(pattern.data()));
+        Fd parent(::open(dest.parent_path().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
+        Fd output(::mkostemp(pattern.data(),O_CLOEXEC));
         struct Cleanup {const std::string& name;~Cleanup(){::unlink(name.c_str());}} cleanup{pattern};
         private_regular(output.fd);
         std::unique_ptr<GChecksum,decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256),g_checksum_free);
         if(!hash)throw std::runtime_error("Cannot initialize SHA-256.");
-        std::array<guchar,128*1024> buffer{};
         std::uintmax_t done=0;
-        while(done<asset.size){
-            check(stop);
-            const auto count=::read(input.fd,buffer.data(),std::min<std::uintmax_t>(buffer.size(),asset.size-done));
-            if(count<0&&errno==EINTR)continue;
-            if(count<=0)throw std::runtime_error("Local file changed or could not be read.");
-            g_checksum_update(hash.get(),buffer.data(),count);
-            for(std::size_t pos=0;pos<static_cast<std::size_t>(count);){
-                const auto n=::write(output.fd,buffer.data()+pos,static_cast<std::size_t>(count)-pos);
+        int last=-1;
+        asset_reader::read_exact(source,asset.size,[&]{check(stop);},[&](std::string_view bytes){
+            g_checksum_update(hash.get(),reinterpret_cast<const guchar*>(bytes.data()),static_cast<gssize>(bytes.size()));
+            for(std::size_t pos=0;pos<bytes.size();){
+                check(stop);
+                const auto n=::write(output.fd,bytes.data()+pos,bytes.size()-pos);
                 if(n<0&&errno==EINTR)continue;
                 if(n<=0)throw std::runtime_error("Cannot write import staging file.");
                 pos+=static_cast<std::size_t>(n);
             }
-            done+=static_cast<std::uintmax_t>(count);
-            if(progress)progress(static_cast<double>(done)/asset.size);
-        }
-        if(fd_size(input.fd)!=asset.size||asset.sha256!=g_checksum_get_string(hash.get()))
+            done+=bytes.size();
+            const auto percent=static_cast<int>(100*done/asset.size);
+            if(progress&&percent>last){last=percent;progress(static_cast<double>(done)/asset.size);}
+        });
+        if(asset.sha256!=g_checksum_get_string(hash.get()))
             return fail("Selected file failed the registered SHA-256 integrity check.");
         if(::fsync(output.fd)!=0)throw std::runtime_error("Cannot sync imported file.");
+        auto result=ok("Local GGUF imported and verified. Original file was not changed.");
+        auto uncertain=ok("Local GGUF installed and verified, but directory sync failed; crash durability is uncertain.");
         check(stop);publish(pattern,dest);
-        return ok("Local GGUF imported and verified. Original file was not changed.");
+        if(::fsync(parent.fd)!=0)return uncertain;
+        return result;
     });
 }
 Result ModelManager::import_directory(size_t index,const fs::path& source,bool accepted,std::stop_token stop,const Progress& progress) const {
@@ -500,9 +545,7 @@ Result ModelManager::remove(size_t index,std::stop_token stop) const {
         if(!catalog::valid(index))return fail("Invalid model selection.");
         verify_root(root_); Lock lock(root_);
         const auto dest=catalog::installed(root_,index);
-        const auto partial=dest.parent_path()/(catalog::directory_model(index)?
-            (index==0?".uft-nllb-partial":".uft-marian-partial"):
-            ("."+std::string(hymt::models[index-1].filename)+".partial"));
+        const auto partial=partial_path(dest,index);
         const auto assets=catalog::directory_assets(index);
         // Validate both entries before deleting anything. Never recursively
         // delete or follow symlinks. Same-user concurrent replacement is

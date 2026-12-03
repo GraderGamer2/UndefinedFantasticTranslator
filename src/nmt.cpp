@@ -141,6 +141,16 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                 throw std::runtime_error("Source tokenization failed.");
             return pieces;
         };
+        // Budget probes only need the number of tokens. Use integer IDs
+        // rather than allocating a vector of token strings at each candidate
+        // boundary; actual decode input still uses the original pieces.
+        auto count_tokens=[&](std::string_view body){
+            check_stop(stop);
+            std::vector<int> ids;
+            if(!impl_->tokenizer.Encode(std::string(body),&ids).ok()||ids.empty())
+                throw std::runtime_error("Source tokenization failed.");
+            return ids.size();
+        };
         auto render=[&](std::string_view body,std::vector<std::string> pieces){
             check_stop(stop);
             if(const auto found=memo.find(body);found!=memo.end()){append(found->second);return;}
@@ -197,7 +207,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                     else {
                         segmented=true;
                         // Do not truncate or break a single over-budget sentence.
-                        const auto chunks=segmentation::plan(body,510,[&](std::string_view part){return encode(part).size();});
+                        const auto chunks=segmentation::plan(body,510,count_tokens);
                         for(std::size_t i=0;i<chunks.size();++i){
                             const auto& part=chunks[i];
                             if(const auto found=memo.find(part.text);found!=memo.end())append(found->second);

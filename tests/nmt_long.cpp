@@ -42,6 +42,8 @@ int main(int argc,char** argv){
         auto count=[&](std::string_view text){
             std::vector<std::string> pieces;
             require(tokenizer.Encode(std::string(text),&pieces).ok(),"Fixture tokenization failed.");
+            std::vector<int> ids;
+            require(tokenizer.Encode(std::string(text),&ids).ok()&&ids.size()==pieces.size(),"Integer/string token-count mismatch.");
             return pieces.size();
         };
         std::string body;

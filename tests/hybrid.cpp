@@ -74,6 +74,9 @@ int main(){
         n.throws=true;a=c.translate(r);require(a.primary_engine=="LLM"&&!a.warnings.empty()&&!n.resident&&!l.resident);
         r.target="nb";const auto calls=n.calls;require(!c.translate(r).error.empty()&&n.calls==calls);
         r.target="id";r.mode=Mode::llm;a=c.translate(r);require(a.error.empty()&&a.primary_engine=="LLM");
+        l.answer.assign(2*1024*1024+1,'x');a=c.translate(r);require(!a.error.empty()&&a.text.empty());
+        n.throws=false;n.answer="Valid translation";r.mode=Mode::hybrid;
+        a=c.translate(r);require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative.empty());
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

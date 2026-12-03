@@ -33,6 +33,8 @@ int main(int argc,char** argv){
         const auto bytes=std::filesystem::file_size(partial/"model.bin");
         require(bytes>0&&bytes<uft::catalog::marian_assets[2].size);
         std::cout<<"marian_interrupted_partial_bytes="<<bytes<<'\n';
+        const auto pending=manager.inspect(index,{});
+        require(pending.error.empty()&&pending.text.find("Partial download:")!=std::string::npos&&pending.text.find("unverified")!=std::string::npos);
         const auto result=manager.download(index,true,{},{});
         if(!result.error.empty())throw std::runtime_error(result.error);
         require(!result.cancelled&&manager.inspect(index,{}).text.starts_with("Installed"));

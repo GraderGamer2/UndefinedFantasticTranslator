@@ -31,7 +31,7 @@ bool supports(const Engine& engine,const Request& r) {
     return has(r.source)&&has(r.target);
 }
 bool usable(const Result& r) {
-    return !r.cancelled && r.error.empty() && quality::valid_utf8(r.text) && r.text.find_first_not_of(" \t\r\n")!=std::string::npos;
+    return !r.cancelled && r.error.empty() && r.text.size()<=2*1024*1024 && quality::valid_utf8(r.text) && r.text.find_first_not_of(" \t\r\n")!=std::string::npos;
 }
 Result run_candidate(Engine& engine,const Request& r,std::stop_token stop,const Progress& progress) {
     try { return engine.translate(r,stop,progress); }
@@ -68,7 +68,7 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
         out.primary_engine=av?"NMT":"LLM";
         out.warnings.emplace_back(std::string("Hybrid incomplete: ")+(av?"LLM":"NMT")+" failed: "+(unavailable.error.empty()?"No output.":unavailable.error));
         append_checks(out,request);
-        return out;
+        return stop.stop_requested()?cancelled():std::move(out);
     }
     const auto qa=quality::compare(request.text,a.text,request.source,request.target),qb=quality::compare(request.text,b.text,request.source,request.target);
     // A placeholder improvement must not discard a term that the baseline preserved.
@@ -97,7 +97,7 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
     else out.warnings.emplace_back("NMT baseline displayed; no calibrated semantic ranking is available.");
     if(out.text==out.alternative)out.warnings.emplace_back("Candidates match exactly; agreement is not proof of accuracy.");
     else out.warnings.emplace_back("Candidates differ; compare both before relying on the translation.");
-    return out;
+    return stop.stop_requested()?cancelled():std::move(out);
 }
 }
 Result Controller::translate(const Request& r, std::stop_token stop, const Progress& progress) const {
@@ -143,12 +143,12 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
         if (r.mode == Mode::llm && nmt_) nmt_->unload();
         auto result = engine->translate(r, stop, progress);
         if(stop.stop_requested())return cancelled();
-        if(result.error.empty()&&!result.cancelled&&!usable(result))return failure("Translation engine returned empty or invalid UTF-8 output.");
+        if(result.error.empty()&&!result.cancelled&&!usable(result))return failure("Translation engine returned empty, oversized or invalid UTF-8 output.");
         if(usable(result)) {
             result.primary_engine=r.mode==Mode::nmt?"NMT":"LLM";
             append_checks(result,r);
         }
-        return result;
+        return stop.stop_requested()?cancelled():std::move(result);
     } catch (...) { return stop.stop_requested() ? cancelled() : failure("Translation engine failed."); }
 }
 void Controller::release_models() const noexcept {

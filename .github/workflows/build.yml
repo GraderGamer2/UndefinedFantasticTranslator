@@ -72,6 +72,16 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DUFT_DETECTION=ON -DUFT_LLM=ON -DUFT_MODELS=ON -DUFT_BENCHMARK=ON -DUFT_LLAMA_SOURCE_DIR="$RUNNER_TEMP/llama" -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Compile
         run: cmake --build build --parallel 2
+      - name: Differential native metric test (synthetic fixtures only)
+        run: python3 -B tests/check_chrf.py build/uft_chrf_probe
+      - name: SacreBLEU reference parity (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[metric-parity]')
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uft-metric-venv"
+          "$RUNNER_TEMP/uft-metric-venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir sacrebleu==2.5.1
+          "$RUNNER_TEMP/uft-metric-venv/bin/python" -B tests/check_chrf.py build/uft_chrf_probe --sacrebleu
       - name: Test offline reference export (synthetic fixtures only)
         run: python3 -B tests/test_export_flores.py
       - name: Test core and missing-model handling

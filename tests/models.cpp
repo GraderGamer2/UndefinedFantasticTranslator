@@ -41,7 +41,12 @@ int main(){
         check(!std::filesystem::exists(p));
         check(manager.import_gguf(1,outside,true,stop.get_token(),{}).cancelled);
         const auto partial=p.parent_path()/("."+p.filename().string()+".partial");
+        std::ofstream(partial)<<"partial";
+        auto partial_status=manager.inspect(1,{});
+        check(partial_status.error.empty()&&partial_status.text.find("7 / ")!=std::string::npos&&partial_status.text.find("unverified")!=std::string::npos);
+        std::filesystem::remove(partial);
         std::filesystem::create_symlink(outside,partial);
+        check(!manager.inspect(1,{}).error.empty());
         check(!manager.download(1,true,{},{}).error.empty());
         check(std::filesystem::file_size(outside)==4);
         std::ofstream(p)<<"installed";
@@ -60,6 +65,14 @@ int main(){
         std::filesystem::remove(staging_nmt/"unexpected");
         check(manager.remove(0,{}).error.empty());
         check(!std::filesystem::exists(installed_nmt)&&!std::filesystem::exists(staging_nmt));
+        std::filesystem::create_directory(staging_nmt);
+        std::ofstream(staging_nmt/"config.json")<<"abc";
+        partial_status=manager.inspect(0,{});
+        check(partial_status.error.empty()&&partial_status.text.find("3 / ")!=std::string::npos&&partial_status.text.find("unverified")!=std::string::npos);
+        std::ofstream(staging_nmt/"unexpected")<<"keep";
+        check(!manager.inspect(0,{}).error.empty());
+        std::filesystem::remove(staging_nmt/"unexpected");
+        check(manager.remove(0,{}).error.empty());
         const auto dir=std::filesystem::path(tmp)/"local";
         std::filesystem::create_directory(dir);
         check(!manager.import_directory(1,dir,true,{},{}).error.empty());

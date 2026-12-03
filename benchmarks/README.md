@@ -136,3 +136,11 @@ Run https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47
 | ar→en | 73.832 | 1 |
 
 60/60 requests completed, seven flagged rows. Small single-reference fixtures are not a comparative language-quality ranking. The benchmark additionally reports number_flags, acronym_flags, placeholder_flags and line_break_flags separately from the number of flagged rows. Multiple categories can apply to one row. Expanded placeholder recognition changes the structural-check policy; compare old and new flag totals cautiously. No raw hypotheses, source or reference text emitted.
+
+## Differential metric validation
+
+Reference reviewed: https://github.com/mjpost/sacrebleu/blob/v2.5.1/sacrebleu/metrics/chrf.py . The native implementation's per-row clipped counts, missing reference-order handling and effective-order precision/recall aggregation match the inspected formula. This does not establish executable parity. Run `python3 -B tests/check_chrf.py build/uft_chrf_probe` for 136 synthetic independent-reference comparisons. All passed locally with GCC 14.2, C++23, O3, Zen 3 and LTO; the exact native metric header/source, probe and Python script hashes matched staged Git blobs. For external executable parity install SacreBLEU 2.5.1 separately in a development venv and append `--sacrebleu`. CI [metric-parity] creates an isolated venv and installs that version explicitly; transitive package dependencies are not pinned. This opt-in diagnostic has no runtime dependency or external corpus fetch. SacreBLEU is not installed in the local development container, so external executable comparison remains pending. Do not use the synthetic command-line probe with private data.
+
+### Build #29 category-specific results
+
+All 60 multilingual requests and 12 extended en→id requests completed. Extended chrF2 75.923; one row flagged. Across multilingual directions six rows had flags: id→en, ja→en, de→en each one numeric; en→nb one acronym; en→nn one row with numeric and acronym; en→ar one acronym. No placeholder or line-break flags. This reports heuristic categories, not confirmed errors; the actual outputs were not logged or reviewed. Do not claim correction or semantic ranking. See https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47052756261 .

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Batched metric validation, allocation and storage safeguards (unreleased)
+
+- Build #29 passed all 20 native tests, extended and multilingual NLLB diagnostics, live Marian resume/import/removal and packaging. Artifact 15692679514 (21,811,047 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47052756261 . Six multilingual rows flagged, numeric/acronym categories only; not confirmed translation errors.
+- Review SacreBLEU 2.5.1 reference formula and add bounded development-only native probe plus independent Python Counter differential tests. All 136 synthetic corpora passed locally with GCC 14.2/C++23/O3/Zen 3/LTO; all four exact source/script hashes matched staged blobs. Add opt-in isolated SacreBLEU 2.5.1 executable parity CI check; external package unavailable locally, actual comparison pending. No new runtime dependencies.
+- Reduce NMT long-line planning allocations by counting integer token IDs rather than temporary string pieces, preserving actual decode input and settings. Real-tokenizer diagnostic now checks ID/piece counts match. Controller caps accepted output at 2 MiB and checks cancellation after structural/glossary validation, including hybrid fallback; added oversized fake-engine regressions. Actual performance and integrated verification pending.
+- Report unverified partial byte counts for absent installs, reject unsafe/oversized partials, share partial-path calculation. Add metadata-only partial status regression and real interrupted Marian inspection. Sync staging directories before NMT download publish, sync parent directory after both downloads and GGUF import, preserve committed success with explicit crash-durability uncertainty on sync failure. GGUF import uses bounded exact descriptor reader and limits progress notifications to integer percentage changes. No silent model overwrite, source mutation, extra networking or new dependencies. Integrated and live tests pending.
+
+
 ## 2026-12-03 — Batched verification, model lifecycle and desktop improvements (unreleased)
 
 - Build #28 passed all 19 native tests and real-model long-document assembly/cancellation (816 source tokens, two chunks, 1544 output bytes), plus 60/60 requests across 12 multilingual directions (seven structural flags). Artifact 15693397930 (21,823,943 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47051648074 . Separate illustrative scores recorded in benchmarks/README.md; no comprehensive language-quality ranking.
