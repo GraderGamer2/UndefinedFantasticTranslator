@@ -184,6 +184,14 @@ jobs:
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
           bash build/target-diagnostics/profile-target.sh --accept-model-terms build/UndefinedFantasticTranslation-preview-x86_64.AppImage --single nmt 2 Q4_K_M 0 nllb
+      - name: Matched packaged NMT reference and inference network audit (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[inference-audit]') && contains(github.event.head_commit.message, '[nmt-smoke]')
+        timeout-minutes: 5
+        run: |
+          export HOME="$RUNNER_TEMP/uft-smoke-home"
+          if ! command -v strace >/dev/null; then sudo apt-get install -y --no-install-recommends strace; fi
+          bash build/target-diagnostics/profile-target.sh --accept-model-terms build/UndefinedFantasticTranslation-preview-x86_64.AppImage --single nmt 2 Q4_K_M 0 nllb --corpus id en benchmarks/smoke.id.txt benchmarks/smoke.en.txt
+          bash build/target-diagnostics/profile-target.sh --audit-network --accept-model-terms build/UndefinedFantasticTranslation-preview-x86_64.AppImage --single nmt 2 Q4_K_M 0 nllb
       - name: Upload separate target diagnostics (not included in AppImage)
         uses: actions/upload-artifact@v4
         with:

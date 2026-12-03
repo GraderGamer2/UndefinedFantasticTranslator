@@ -107,10 +107,9 @@ std::vector<DocumentPart> plan_document(std::string_view source,std::size_t budg
     for(std::size_t pos=0;pos<source.size();){
         const auto [end,next]=line_span(source,pos);
         const auto line=source.substr(pos,end-pos);
-        const auto first=line.find_first_not_of(" \t");
-        if(first==std::string_view::npos)add(source.substr(pos,next-pos),false);
+        const auto [first,last]=line_body(line);
+        if(first==last)add(source.substr(pos,next-pos),false);
         else {
-            const auto last=line.find_last_not_of(" \t")+1;
             const auto body=line.substr(first,last-first);
             add(line.substr(0,first),false);
             const auto tokens=count(body);

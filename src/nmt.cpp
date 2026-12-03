@@ -193,11 +193,10 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
             check_stop(stop);
             const auto [last,next_line] = segmentation::line_span(request.text,pos);
             auto line = std::string_view(request.text).substr(pos, last-pos);
-            const auto start = line.find_first_not_of(" \t");
-            if (start == std::string_view::npos) append(line);
+            const auto [start,tail] = segmentation::line_body(line);
+            if (start == tail) append(line);
             else {
-                const auto tail = line.find_last_not_of(" \t");
-                auto body = line.substr(start, tail-start+1);
+                auto body = line.substr(start, tail-start);
                 append(line.substr(0,start));
                 if(const auto found=memo.find(body);found!=memo.end())append(found->second);
                 else {
@@ -219,7 +218,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                         }
                     }
                 }
-                append(line.substr(tail+1));
+                append(line.substr(tail));
             }
             append(std::string_view(request.text).substr(last,next_line-last));
             pos = next_line;

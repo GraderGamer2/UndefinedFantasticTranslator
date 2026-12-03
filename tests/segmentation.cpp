@@ -50,6 +50,15 @@ int main(){
         }
     }
     require(unicode_joined==unicode_doc&&unicode_translated==3);
+    const std::string spaced="\u3000Hi!\u00a0\u2028\u2002\u202f\u2029\u1680Bye!\u205f";
+    const auto spaced_parts=plan_document(spaced,10,prompt_count);
+    std::string spaced_joined;
+    std::size_t spaced_translated=0;
+    for(const auto& p:spaced_parts){
+        spaced_joined+=p.text;
+        if(p.translate){require(p.text=="Hi!"||p.text=="Bye!");++spaced_translated;}
+    }
+    require(spaced_joined==spaced&&spaced_translated==2);
     bool unbreakable=false;
     try{(void)plan_document("Short!\nabcdefghijklmnop",10,prompt_count);}
     catch(const std::runtime_error&){unbreakable=true;}

@@ -122,6 +122,10 @@ int main(int argc,char** argv){
         auto single=translated.text;
         r.text="  Good morning.\r\nGood morning." ;translated=c.translate(r);
         require(translated.error.empty()&&translated.text=="  "+single+"\r\n"+single);
+        r.text="\u3000Good morning.\u00a0\u0085\u2002\u202f\u2028Good morning.\u2029\tGood morning.\u205f";
+        translated=c.translate(r);
+        require(translated.error.empty()&&translated.text=="\u3000"+single+"\u00a0\u0085\u2002\u202f\u2028"+single+"\u2029\t"+single+"\u205f");
+        std::cout<<"marian_unicode_line_and_space_preservation=passed\n";
         r.source="id";r.target="en";require(!c.translate(r).error.empty());
         r.source="en";r.target="id";r.resources.nmt_model=uft::NmtModel::nllb;
         require(!c.translate(r).error.empty()); // no NLLB fixture, must not silently reuse Marian

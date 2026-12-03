@@ -4,6 +4,7 @@
 #include <string>
 #include <string_view>
 using uft::segmentation::line_span;
+using uft::segmentation::line_body;
 int main(){
     auto check=[](bool ok){if(!ok)throw std::runtime_error("Line span regression");};
     using namespace std::literals;
@@ -28,4 +29,16 @@ int main(){
     check(line_span("\xe2\x80",0).next==2);
     std::string large(128*1024,'a');large+="\u2029";
     check(line_span(large,0).end==128*1024&&line_span(large,0).next==large.size());
+    constexpr auto spaces=" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"sv;
+    const auto blank=line_body(spaces);
+    check(blank.first==spaces.size()&&blank.end==spaces.size());
+    const std::string padded=std::string(spaces)+"日本\u00a0語"+std::string(spaces);
+    const auto body=line_body(padded);
+    check(body.first==spaces.size()&&std::string_view(padded).substr(body.first,body.end-body.first)=="日本\u00a0語");
+    for(auto text:{"\u200b"sv,"\u2060"sv,"\u0085"sv,"\u2028"sv,"\u2029"sv,"\v"sv,"\f"sv,"é"sv,"𐐀"sv}){
+        const auto b=line_body(text);check(b.first==0&&b.end==text.size());
+    }
+    check(line_body("").first==0&&line_body("").end==0);
+    check(line_body(" x ").first==1&&line_body(" x ").end==2);
+    check(line_body("\xe2\x80").end==2);
 }

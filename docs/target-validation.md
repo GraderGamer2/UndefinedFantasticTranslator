@@ -85,3 +85,17 @@ outstanding. The app will not collect or upload them automatically.
 Run a trusted preview with `--check-wayland` in a disposable private HOME under an existing Wayland session, or use `bash scripts/check-wayland-ui.sh /path/to/trusted.AppImage` from the source checkout with Weston, dbus-run-session and strace installed. The CI script extracts to temporary storage, uses a private runtime socket and headless kiosk shell with software rendering, runs the actual packaged window and checks synthetic widget state plus serialized worker release/cancel delivery. It does not load models, write preferences, or perform inference. It traces only connect/sendto/sendmsg in the application and children, failing on decoded IPv4/IPv6 destination addresses. This does not cover all possible networking mechanisms, inherited descriptors, external services, full filesystem writes, true idle, rendering correctness, clipboard exchange or physical keyboard/IME input. The compositor and trace tools are development-only. Build #34 passed the UI, worker and limited network checks. The explicit CI smoke is now blocking when selected. The expanded check inspects final disposable HOME state, rejects entries outside the application root and unexpected preferences/dictionary persistence. It does not detect transient writes or writes outside HOME; actual expanded execution is pending. Any failure must be inspected before claiming coverage.
 
 References: https://docs.gtk.org/gtk4/wayland.html and https://manpages.ubuntu.com/manpages/noble/man5/weston.ini.5.html .
+
+## Custom aligned reference corpus (development-only)
+
+From the extracted matching diagnostics folder, with authorized local models and reference data:
+
+    bash profile-target.sh --accept-model-terms /path/to/preview.AppImage --single nmt 4 Q4_K_M 0 nllb --corpus ja en /path/to/source.txt /path/to/reference.txt
+
+The same form accepts compatible LLM/hybrid configurations. Each file must be a regular non-symlink, UTF-8 LF-aligned reference corpus within the native reader's 8 MiB/file, 128 KiB/row and 10,000-row limits. Row alignment and provenance are the caller's responsibility; see benchmarks/README.md and the offline FLORES exporter in the source tree. The wrapper runs one configuration, uses a 7200-second timeout, does not emit a translation fingerprint for custom inputs, and never acquires weights or corpora. Native scores/coverage and process resource metrics are aggregate; no text is printed. A timeout or incomplete result is a failure, not a valid complete score. Use public/authorized data and retain dataset version and split separately.
+
+## Explicit synthetic inference network audit
+
+    bash profile-target.sh --audit-network --accept-model-terms /path/to/preview.AppImage --single nmt 4 Q4_K_M 0 nllb
+
+Requires strace (development tool only). This option is incompatible with custom corpora and CPU sweeps. It traces the benchmark command and its descendants, not extraction or GUI, rejects IPv4/IPv6 socket attempts and decoded destinations, and removes the raw trace on normal exit. It is limited to socket/connect/sendto/sendmsg/sendmmsg, not full network isolation or all filesystem effects. It also fails if the benchmark fails. Do not compare traced latency/CPU values with untraced results. CI exercises this mode separately from the untraced matched benchmark. Full target acceptance remains necessary; expanded run pending.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Acceptance diagnostics and Unicode horizontal whitespace (unreleased)
+
+- Build #35 passed 24 native tests, real NLLB smoke and matched diagnostics (chrF2 86.501 on that runner), packaged Wayland UI/worker, limited IPv4/IPv6 destination and HOME final-state checks. Preview artifact 15698671795 (21,822,805 compressed bytes), diagnostics 15698056561 (14,369,039 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47063061862 . No target desktop or real LLM claim.
+- Preserve leading/trailing Unicode Zs horizontal spaces and ASCII tab byte-for-byte in NMT and oversized LLM document planning; skip whitespace-only lines and retain internal spacing/format controls. Allocation-free shared scanner, standalone GCC 14.2/C++23/Zen 3/LTO regression passed; exact tested header/test blob hashes matched. Add planner regression and live NLLB/Marian repeated-line Unicode assembly checks; integrated and live execution pending.
+- Extend separate matched target diagnostics with explicit caller-supplied aligned corpus/language pair and synthetic-only network audit using strace socket/connect/sendto/sendmsg/sendmmsg. No fingerprint for custom corpora; bounded timeout 7200 seconds (synthetic 600). Trace remains private and temporary; timings under trace are not performance data. Shell syntax and mocked routing, positive/negative trace and benchmark-failure paths passed; exact script blob hash matched. Actual packaged reverse-direction/custom and synthetic audit pending. Reference: https://man7.org/linux/man-pages/man1/strace.1.html .
+- Refresh README milestone and release acceptance gates; application license remains owner decision. No runtime dependencies, network behavior changes, model admissions or inference-setting changes.
+
 ## 2026-12-03 — Unicode line preservation and packaged privacy regression (unreleased)
 
 - Build #34 passed all 23 native regressions, actual NLLB smoke (chrF2 83.613), matched diagnostics and packaged headless Wayland UI, worker delivery/cancellation and limited IPv4/IPv6 destination check. Preview artifact 15696944483 (21,832,263 compressed bytes), diagnostics 15697384763 (14,369,068 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47061685943 . No target GNOME or model inference privacy certification.

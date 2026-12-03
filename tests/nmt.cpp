@@ -29,6 +29,14 @@ int main(int argc, char** argv) {
                 const auto many=engine.translate(r,{},{});
                 valid=one.error.empty()&&!one.text.empty()&&many.error.empty()&&
                     many.text=="  "+one.text+"\r\n"+one.text+"\n\t"+one.text+"  ";
+                if(valid){
+                    r.text="\u3000Hello world!\u00a0\u0085\u2002\u202f\u2028Hello world!\u2029\tHello world!\u205f";
+                    const auto unicode=engine.translate(r,{},{});
+                    valid=unicode.error.empty()&&!unicode.cancelled&&
+                        unicode.text=="\u3000"+one.text+"\u00a0\u0085\u2002\u202f\u2028"+one.text+"\u2029\t"+one.text+"\u205f";
+                    if(valid)std::cout<<"nmt_unicode_line_and_space_preservation=passed\n";
+                    else std::cerr<<"NMT Unicode formatting smoke failed.\n";
+                }
             }
             // Smoke checks inference and paragraph boundaries, not semantic quality.
             if (valid) {
