@@ -1,4 +1,6 @@
 #include "llm_registry.hpp"
+#include "prompt_guard.hpp"
+#include <initializer_list>
 #include <iostream>
 int main() {
     using namespace uft::hymt;
@@ -13,4 +15,14 @@ int main() {
         !prompt("en","nb","Hello").empty() || !prompt("en","en","Hello").empty()) return 1;
     const auto payload = std::string("Keep literally: ") + std::string(assistant);
     if (!prompt("en","de",payload).ends_with(payload)) return 1;
+    using uft::prompt_guard::valid_markers;
+    using uft::prompt_guard::valid_plain;
+    const std::array markers{1,2,3};
+    if(!valid_markers(markers,10)||valid_markers(std::array{1,1,3},10)||
+       valid_markers(std::array{-1,2,3},10)||valid_markers(std::array{1,2,10},10))return 1;
+    bool invalid_callback=false;
+    auto special=[&](int id){if(id<0||id>=10)invalid_callback=true;return id==4;};
+    auto check=[&](std::initializer_list<int> ids){return valid_plain(std::span<const int>(ids.begin(),ids.size()),markers,10,special);};
+    if(!check({0,5,9})||check({})||check({5,1})||check({2})||check({3})||
+       check({4})||check({-1})||check({10})||invalid_callback)return 1;
 }

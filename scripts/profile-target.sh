@@ -3,13 +3,18 @@
 set -euo pipefail
 umask 077
 usage(){
-    echo 'Usage: bash profile-target.sh [--audit-network] --accept-model-terms MATCHING.AppImage [--single nmt|llm|hybrid THREADS Q4_K_M|Q6_K|Q8_0 GPU_LAYERS nllb|marian-en-id [--corpus SOURCE TARGET SOURCE.txt REF.txt]]' >&2
+    echo 'Usage: bash profile-target.sh [--audit-network|--llm-lifecycle] --accept-model-terms MATCHING.AppImage [--single nmt|llm|hybrid THREADS Q4_K_M|Q6_K|Q8_0 GPU_LAYERS nllb|marian-en-id [--corpus SOURCE TARGET SOURCE.txt REF.txt]]' >&2
     exit 2
 }
 audit=0
-if [[ ${1:-} == --audit-network ]]; then audit=1; shift; fi
+lifecycle=0
+if [[ ${1:-} == --audit-network ]]; then audit=1; shift;
+elif [[ ${1:-} == --llm-lifecycle ]]; then lifecycle=1; shift; fi
 [[ $# == 2 || $# == 8 || $# == 13 ]] || usage
 [[ "$1" == --accept-model-terms ]] || usage
+if (( lifecycle )); then
+    [[ $# == 8 && "$4" == llm && "$8" == nllb ]] || usage
+fi
 # Network tracing is limited to one public synthetic configuration.
 if (( audit )); then
     [[ $# == 8 ]] || usage
@@ -59,6 +64,7 @@ run(){
     echo "=== $mode $model $src_lang->$dst_lang threads=$threads quant=$quant gpu_layers=$layers ==="
     local opts=()
     if [[ "$mode" == nmt ]] && (( ! custom )); then opts=(--fingerprint); fi
+    if (( lifecycle )); then opts=(--llm-lifecycle); fi
     local limit=600
     if (( custom )); then limit=7200; fi
     local command=(env -u CT2_FORCE_CPU_ISA -u ONEDNN_MAX_CPU_ISA -u DNNL_MAX_CPU_ISA

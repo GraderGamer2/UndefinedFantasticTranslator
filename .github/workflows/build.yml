@@ -192,6 +192,17 @@ jobs:
           if ! command -v strace >/dev/null; then sudo apt-get install -y --no-install-recommends strace; fi
           bash build/target-diagnostics/profile-target.sh --accept-model-terms build/UndefinedFantasticTranslation-preview-x86_64.AppImage --single nmt 2 Q4_K_M 0 nllb --corpus id en benchmarks/smoke.id.txt benchmarks/smoke.en.txt
           bash build/target-diagnostics/profile-target.sh --audit-network --accept-model-terms build/UndefinedFantasticTranslation-preview-x86_64.AppImage --single nmt 2 Q4_K_M 0 nllb
+      - name: Verify matched LLM lifecycle rejects absent weights
+        timeout-minutes: 3
+        run: |
+          export HOME="$(mktemp -d)"
+          trap 'rm -rf -- "$HOME"' EXIT
+          rc=0
+          output=$(bash build/target-diagnostics/profile-target.sh --llm-lifecycle --accept-model-terms build/UndefinedFantasticTranslation-preview-x86_64.AppImage --single llm 2 Q4_K_M 0 nllb 2>&1) || rc=$?
+          printf '%s\n' "$output"
+          test "$rc" -eq 1
+          grep -qx 'llm_lifecycle_failed=initial_inference' <<<"$output"
+          if grep -qx 'llm_lifecycle=passed' <<<"$output"; then exit 1; fi
       - name: Upload separate target diagnostics (not included in AppImage)
         uses: actions/upload-artifact@v4
         with:

@@ -20,6 +20,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 #include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -40,6 +41,42 @@ bool supports(const Engine* engine,const Request& r){
     return std::find(caps.languages.begin(),caps.languages.end(),r.source)!=caps.languages.end()&&
            std::find(caps.languages.begin(),caps.languages.end(),r.target)!=caps.languages.end();
 }
+int llm_lifecycle(Controller& controller,Request r){
+    // Fixed public synthetic input. No caller text, model acquisition or
+    // raw output. Run separately from throughput measurements.
+    r.text="Good morning.";r.resources.retain_model=true;
+    auto success=[](const Result& out){return out.error.empty()&&!out.cancelled&&quality::has_text(out.text)&&out.primary_engine=="LLM";};
+    auto cancelled=[](const Result& out){return out.cancelled&&out.error.empty()&&out.text.empty()&&out.alternative.empty();};
+    auto fail=[](const char* stage){std::cerr<<"llm_lifecycle_failed="<<stage<<'\n';return 1;};
+    std::stop_source pre;pre.request_stop();
+    if(!cancelled(controller.translate(r,pre.get_token())))return fail("pre_cancel");
+    const auto first=controller.translate(r);
+    if(!success(first))return fail("initial_inference");
+    std::cout<<"llm_lifecycle_initial_inference=passed\n";
+    struct rusage before{},after{};
+    if(::getrusage(RUSAGE_SELF,&before)!=0)return fail("idle_measurement");
+    const auto start=std::chrono::steady_clock::now();
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    if(::getrusage(RUSAGE_SELF,&after)!=0)return fail("idle_measurement");
+    const auto us=[](const timeval& t){return 1000000LL*t.tv_sec+t.tv_usec;};
+    const auto cpu=us(after.ru_utime)+us(after.ru_stime)-us(before.ru_utime)-us(before.ru_stime);
+    std::cout<<"llm_retained_idle_cpu_us="<<cpu<<"\nllm_retained_idle_wall_us="
+             <<std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count()<<'\n';
+    std::stop_source mid;
+    bool progress_seen=false;
+    auto interrupted=controller.translate(r,mid.get_token(),[&](double fraction){
+        if(fraction>0.0&&fraction<1.0){progress_seen=true;mid.request_stop();}
+    });
+    if(!progress_seen||!cancelled(interrupted))return fail("generation_cancel");
+    std::cout<<"llm_lifecycle_generation_cancel=passed\n";
+    if(!success(controller.translate(r)))return fail("post_cancel_recovery");
+    controller.release_models();
+    r.resources.retain_model=false;
+    if(!success(controller.translate(r)))return fail("reload_after_release");
+    controller.release_models();
+    std::cout<<"llm_lifecycle_post_cancel_and_reload=passed\nllm_lifecycle=passed\n";
+    return 0;
+}
 void print_score(const char* name,const Chrf& score,std::size_t total){
     std::cout<<name<<"_rows="<<score.segments()<<'/'<<total<<'\n';
     if(score.segments()==total)std::cout<<name<<"_chrf2="<<score.score()<<'\n';
@@ -51,7 +88,7 @@ int main(int argc,char** argv){
     ::umask(0077);
     try{
         if((argc<10||argc>12)||std::string_view(argv[1])!="--accept-model-terms"){
-            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint|--roundtrip|--row-flags]\n";
+            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint|--roundtrip|--row-flags|--llm-lifecycle]\n";
             return 2;
         }
         Request r;
@@ -63,7 +100,10 @@ int main(int argc,char** argv){
         const bool fingerprint=argc==12&&std::string_view(argv[11])=="--fingerprint";
         const bool roundtrip=argc==12&&std::string_view(argv[11])=="--roundtrip";
         const bool row_flags=argc==12&&std::string_view(argv[11])=="--row-flags";
-        if(argc==12&&!fingerprint&&!roundtrip&&!row_flags)throw std::runtime_error("Unknown benchmark option.");
+        const bool lifecycle=argc==12&&std::string_view(argv[11])=="--llm-lifecycle";
+        if(argc==12&&!fingerprint&&!roundtrip&&!row_flags&&!lifecycle)throw std::runtime_error("Unknown benchmark option.");
+        if(lifecycle&&(r.mode!=Mode::llm||r.source!="en"||r.target!="id"||nmt_model!="nllb"))
+            throw std::runtime_error("LLM lifecycle requires LLM-only en to id with nllb selector.");
         if(fingerprint&&r.mode!=Mode::nmt)throw std::runtime_error("Fingerprint diagnostic supports NMT only.");
         if(nmt_model=="marian-en-id"){
             if(r.mode==Mode::llm||r.source!="en"||r.target!="id")throw std::runtime_error("Marian benchmark requires NMT or hybrid English to Indonesian.");
@@ -93,6 +133,7 @@ int main(int argc,char** argv){
         if((r.mode!=Mode::llm&&!supports(nmt.get(),r))||(r.mode!=Mode::nmt&&!supports(llm.get(),r)))
             throw std::runtime_error("Selected engine(s) do not support this language pair.");
         Controller controller(nmt.get(),llm.get());
+        if(lifecycle)return llm_lifecycle(controller,r);
         Chrf primary,nmt_paired,llm_paired,roundtrip_metric;
         std::size_t reverse_failed=0,reverse_exact=0;
         double reverse_ms=0;

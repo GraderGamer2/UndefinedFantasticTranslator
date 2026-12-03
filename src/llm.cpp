@@ -3,6 +3,8 @@
 #include "segmentation.hpp"
 #include "asset_reader.hpp"
 #include "token_piece.hpp"
+#include "prompt_guard.hpp"
+#include "quality.hpp"
 #include <limits>
 #include <llama.h>
 #include <ggml-backend.h>
@@ -144,6 +146,10 @@ Result HyMtEngine::translate(const Request& r, std::stop_token stop, const Progr
         if(llama_model_n_ctx_train(model)<static_cast<int>(context_limit))
             return failed("HY-MT model context is smaller than the registered budget.");
         const auto bos=marker(vocab,hymt::bos),user=marker(vocab,hymt::user),assistant=marker(vocab,hymt::assistant);
+        const std::array markers{bos,user,assistant};
+        const auto vocab_size=llama_vocab_n_tokens(vocab);
+        if(!prompt_guard::valid_markers(markers,vocab_size))
+            return failed("HY-MT control markers are invalid or not distinct.");
         auto count=[&](std::string_view text){
             check(stop);
             return token_count(vocab,hymt::prompt(r.source,r.target,text),false)+3;
@@ -169,6 +175,9 @@ Result HyMtEngine::translate(const Request& r, std::stop_token stop, const Progr
             const auto actual=llama_tokenize(vocab,body.data(),static_cast<int32_t>(body.size()),
                 prompt.data()+2,static_cast<int32_t>(total-3),false,false);
             if(actual!=static_cast<int32_t>(total-3))return failed("HY-MT prompt tokenization failed.");
+            if(!prompt_guard::valid_plain(std::span<const llama_token>(prompt.data()+2,total-3),markers,vocab_size,
+                [&](llama_token id){return llama_vocab_is_control(vocab,id)||llama_vocab_is_eog(vocab,id);}))
+                return failed("Unexpected control token in plain HY-MT prompt data.");
             auto cp = llama_context_default_params();
             cp.n_ctx = context_limit;
             cp.n_batch = 256; cp.n_ubatch = 128; cp.n_seq_max = 1;
@@ -203,9 +212,10 @@ Result HyMtEngine::translate(const Request& r, std::stop_token stop, const Progr
                 check(stop);
                 auto token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
                 if (token < 0 || token >= llama_vocab_n_tokens(vocab)) return failed("Invalid generated token.");
+                if (token==bos||token==user||token==assistant)
+                    return failed("Unexpected generated HY-MT template marker.");
                 if (llama_vocab_is_eog(vocab, token)) {
-                    if (output.find_first_not_of(" \t\r\n") == std::string::npos ||
-                        !g_utf8_validate(output.data(), static_cast<gssize>(output.size()), nullptr))
+                    if (!quality::has_text(output))
                         return failed("HY-MT returned empty or invalid text.");
                     Result result; result.text=std::move(output);
                     return result;
