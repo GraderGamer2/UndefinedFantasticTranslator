@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Explicit dictionaries and translation progress (unreleased)
+
+- Verified [build #11](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47026806319): integrated CI passed including Unicode checks and session glossary, NLLB smoke/benchmark and AppImage packaging. Artifact 15681724273 (20,582,429 compressed bytes).
+- Reuse private bounded file I/O and atomic owner-only writes for preferences and explicit language-pair dictionaries. Only known distinct language codes are accepted, validated glossary text at most 8 KiB. Explicit load/save-replace, save empty to clear, session entries cleared when pair changes. No automatic persistence or translation history. Added round-trip, pair isolation, invalid text/path and symlink regression tests.
+- Wire existing controller progress callbacks to GTK via bounded increasing integer work-budget events, weak window references and job IDs; no timers. NMT source position, LLM generation budget and hybrid weighted budget are not time estimates. No inference parameter changes.
+- Integrated compile/test and actual desktop interaction remain pending; no local test claim for this change.
+
+
 ## 2026-12-03 — Unicode verification and session glossary (unreleased)
 
 - Build #10 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47026145306 . Artifact 15682500293 (20,519,878 compressed bytes). Real repeated-line regression, worker idle guard, NLLB inference and benchmark passed. CI worker idle: 65 µs CPU / 500146 µs wall; retained NLLB idle: 6097 µs CPU / 500123 µs wall. Illustrative 5-row NLLB chrF2 unchanged at 83.613; median 387.349 ms on shared CI, not a speed comparison or target-device measurement.

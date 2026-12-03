@@ -12,6 +12,8 @@
 #include "llm_registry.hpp"
 #endif
 #include <memory>
+#include <algorithm>
+#include <cmath>
 #include <gtk/gtk.h>
 #include <cstdlib>
 #include <exception>
@@ -42,6 +44,8 @@ struct Ui {
     GtkTextBuffer* alternative{};
     GtkTextBuffer* glossary{};
     GtkWidget* glossary_view{};
+    GtkWidget* glossary_controls{};
+    GtkLabel* dictionary_status{};
     GtkWidget* alternative_panel{};
     GtkWidget* alternative_copy{};
     GtkLabel* primary_label{};
@@ -109,7 +113,7 @@ void busy_state(Ui& u, bool busy) {
     gtk_widget_set_sensitive(u.clear_button, !busy);
     gtk_widget_set_sensitive(u.release_button, !busy);
     gtk_widget_set_sensitive(u.source_view, !busy);
-    gtk_widget_set_sensitive(u.glossary_view, !busy);
+    gtk_widget_set_sensitive(u.glossary_controls, !busy);
     if (u.model_controls) gtk_widget_set_sensitive(u.model_controls, !busy);
 }
 void reset_candidates(Ui& u) {
@@ -224,6 +228,32 @@ void save_preferences(GtkButton*, gpointer data) {
         gtk_label_set_text(u.status,"Preferences saved. GPU offload resets to CPU at startup.");
     } catch(const std::exception& e){gtk_label_set_text(u.status,e.what());}
 }
+void dictionary_action(Ui& u,bool save){
+    if(u.busy||u.chooser_open)return;
+    const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
+    if(from==0||from>=language_count||to>=language_count-1||from==to+1){
+        gtk_label_set_text(u.dictionary_status,"Select two distinct explicit languages.");return;
+    }
+    try{
+        if(save){
+            uft::save_dictionary(u.root,language_codes[from],language_codes[to+1],read(u.glossary));
+            gtk_label_set_text(u.dictionary_status,"Saved dictionary for this language pair. Saving empty text clears its entries.");
+        }else{
+            const auto value=uft::load_dictionary(u.root,language_codes[from],language_codes[to+1]);
+            gtk_text_buffer_set_text(u.glossary,value.c_str(),-1);
+            gtk_label_set_text(u.dictionary_status,value.empty()?"No saved entries for this pair.":"Loaded saved dictionary for this pair.");
+        }
+    }catch(const std::exception& e){gtk_label_set_text(u.dictionary_status,e.what());}
+}
+// At most one event per increasing integer percentage, never a periodic timer.
+// A weak window reference and job ID reject delayed updates from old jobs.
+struct TranslationProgress {
+    GWeakRef window;
+    unsigned id;
+    int percent;
+    TranslationProgress(GtkWindow* w,unsigned i,int p):id(i),percent(p){g_weak_ref_init(&window,G_OBJECT(w));}
+    ~TranslationProgress(){g_weak_ref_clear(&window);}
+};
 void translate(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
     const auto from = gtk_drop_down_get_selected(u.from);
@@ -256,11 +286,36 @@ void translate(GtkButton*, gpointer data) {
     if (u.busy || u.chooser_open) return;
     u.cancel_requested = false;
     u.model_operation = false;
-    ++u.operation_id;
+    const auto id=++u.operation_id;
     // The shared delivery owns only a weak GObject reference. Main-context
     // dispatch never accesses a destroyed window and never performs inference.
     auto delivery = std::make_shared<Delivery>(u.window);
-    if (!u.worker.submit(std::move(request), [delivery](uft::Result result) {
+    auto* controller=&u.controller;
+    auto* window=u.window;
+    auto operation=[controller,window,id,request=std::move(request)](std::stop_token stop){
+        int last=-1;
+        return controller->translate(request,stop,[&](double f){
+            if(!std::isfinite(f))return;
+            const int percent=std::min(99,static_cast<int>(std::clamp(f,0.0,1.0)*100));
+            if(percent<=last)return;
+            last=percent;
+            auto* msg=new TranslationProgress(window,id,percent);
+            g_idle_add_full(G_PRIORITY_DEFAULT,[](gpointer p)->gboolean{
+                auto& m=*static_cast<TranslationProgress*>(p);
+                auto* w=g_weak_ref_get(&m.window);
+                if(w){
+                    auto* state=static_cast<Ui*>(g_object_get_data(G_OBJECT(w),"uft-ui"));
+                    if(state&&state->busy&&!state->model_operation&&!state->cancel_requested&&state->operation_id==m.id){
+                        const auto label="Translation work budget: "+std::to_string(m.percent)+"% (not a time estimate)";
+                        gtk_label_set_text(state->status,label.c_str());
+                    }
+                    g_object_unref(w);
+                }
+                return G_SOURCE_REMOVE;
+            },msg,[](gpointer p){delete static_cast<TranslationProgress*>(p);});
+        });
+    };
+    if (!u.worker.submit_operation(std::move(operation), [delivery](uft::Result result) {
         delivery->result = std::move(result);
         auto* handle = new std::shared_ptr<Delivery>(delivery);
         g_idle_add_full(G_PRIORITY_DEFAULT, [](gpointer p) -> gboolean {
@@ -592,10 +647,11 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_append(GTK_BOX(panes), u->alternative_panel);
     gtk_widget_set_visible(u->alternative_panel,FALSE);
     gtk_box_append(GTK_BOX(layout), panes);
-    auto* glossary_expander=gtk_expander_new("Session glossary (source => expected target)");
+    auto* glossary_expander=gtk_expander_new("Glossary / saved dictionary (source => expected target)");
     auto* glossary_box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+    u->glossary_controls=glossary_box;
     gtk_expander_set_child(GTK_EXPANDER(glossary_expander),glossary_box);
-    auto* glossary_hint=gtk_label_new("One exact phrase pair per line. Advisory checks only; not saved or used to rewrite translation.");
+    auto* glossary_hint=gtk_label_new("One exact phrase pair per line. Advisory checks only. Save explicitly to retain a dictionary for this language pair.");
     gtk_label_set_wrap(GTK_LABEL(glossary_hint),TRUE);gtk_label_set_xalign(GTK_LABEL(glossary_hint),0);
     gtk_box_append(GTK_BOX(glossary_box),glossary_hint);
     auto* glossary_scroll=gtk_scrolled_window_new();
@@ -605,6 +661,18 @@ void activate(GtkApplication* app, gpointer data) {
     u->glossary=gtk_text_view_get_buffer(GTK_TEXT_VIEW(u->glossary_view));
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(glossary_scroll),u->glossary_view);
     gtk_box_append(GTK_BOX(glossary_box),glossary_scroll);
+    auto* dictionary_actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    button(dictionary_actions,"Load saved dictionary",G_CALLBACK(+[](GtkButton*,gpointer p){dictionary_action(*static_cast<Ui*>(p),false);}),u);
+    button(dictionary_actions,"Save / replace dictionary",G_CALLBACK(+[](GtkButton*,gpointer p){dictionary_action(*static_cast<Ui*>(p),true);}),u);
+    gtk_box_append(GTK_BOX(glossary_box),dictionary_actions);
+    u->dictionary_status=GTK_LABEL(gtk_label_new("No automatic load or save. Changing language pair clears unsaved glossary text."));
+    gtk_label_set_wrap(u->dictionary_status,TRUE);gtk_label_set_xalign(u->dictionary_status,0);
+    gtk_box_append(GTK_BOX(glossary_box),GTK_WIDGET(u->dictionary_status));
+    for(auto* selector:{u->from,u->to})g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
+        auto* state=static_cast<Ui*>(p);
+        gtk_text_buffer_set_text(state->glossary,"",-1);
+        gtk_label_set_text(state->dictionary_status,"Language pair changed; load its saved dictionary or enter new terms.");
+    }),u);
     gtk_box_append(GTK_BOX(layout),glossary_expander);
     auto* actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     u->translate_button = button(actions, "Translate", G_CALLBACK(translate), u);

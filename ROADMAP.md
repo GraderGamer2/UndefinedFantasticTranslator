@@ -11,7 +11,8 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Local core tests for storage, symlink rejection, missing backends, cancellation and concurrent-submission rejection.
 - [ ] Verify full GUI compilation, Wayland launch, CJK/RTL/IME/clipboard, filesystem writes, and idle wakeups on Debian 13.
 - [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
-- [ ] Wire granular progress reporting and test lifecycle on Wayland.
+- [x] Event-driven translation progress with bounded integer updates, job IDs and weak window references; new CI pending.
+- [ ] Test progress, cancellation and lifecycle on Wayland.
 - [x] Explicit private preferences save/load, validated format, atomic replacement, safe defaults; standalone settings tests passed and exact source hashes verified, build #9 passed integrated tests.
 - [ ] Improve startup error handling and GUI usability; GPU offload remains session-only.
 - [x] Session-local CPU threads and model retention controls compiled in build #4; target UI behavior pending. Added LLM quant and offload controls, build #6 compiled; target UI behavior pending.
@@ -40,8 +41,9 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 
 ## Phase 5 — Hybrid
 - [x] Implement independent sequential candidates, raw alternative view, deterministic literal placeholder preference, NMT baseline otherwise, explicit one-engine fallback, cancellation and advisory ASCII number/acronym/line-break checks; local headless hybrid tests passed (exact staged hashes verified), build #7 compiled and passed regression tests; real dual-model testing pending.
-- [x] Unicode decimal digit, limited signs/percent and acronym/line-break normalization; session glossary with exact NFC phrase occurrence checks for both candidates. New CI pending.
-- [ ] Full locale-specific number/date parsing, persistent user dictionaries, name/terminology inflection, semantic checks and reference validation. Current heuristics do not estimate meaning.
+- [x] Unicode decimal digit, limited signs/percent and acronym/line-break normalization; session glossary with exact NFC phrase occurrence checks for both candidates. Build #11 passed integrated Unicode and session glossary regression tests.
+- [x] Explicit bounded per-language-pair dictionary save/load, private atomic writes and regressions; new CI pending.
+- [ ] Full locale-specific number/date parsing, name/terminology inflection, semantic checks and reference validation. Current heuristics do not estimate meaning.
 - [ ] Validate model-specific post-edit capability; add selection/quality estimation only with evidence.
 - [ ] Evaluate back-translation and semantic similarity without treating them as correctness proof.
 
@@ -62,7 +64,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes); build #9 passed, artifact 15679684133 (20,533,593 compressed bytes); build #10 passed, artifact 15682500293 (20,519,878 compressed bytes).
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes); build #9 passed, artifact 15679684133 (20,533,593 compressed bytes); build #10 passed, artifact 15682500293 (20,519,878 compressed bytes); build #11 passed, artifact 15681724273 (20,582,429 compressed bytes).
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
 - [ ] Build #5 dual-engine packaging verified; complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.

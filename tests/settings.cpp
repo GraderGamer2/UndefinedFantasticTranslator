@@ -28,6 +28,24 @@ int main(){
         refused=false;try{uft::save_settings(root,s);}catch(const std::runtime_error&){refused=true;}
         check(refused&&std::filesystem::file_size(outside)==4);
         refused=false;try{(void)uft::load_settings(root);}catch(const std::runtime_error&){refused=true;}check(refused);
+        check(uft::load_dictionary(root,"en","id").empty());
+        const std::string dictionary="CPU => prosesor\n持続可能性 => keberlanjutan\n";
+        uft::save_dictionary(root,"en","id",dictionary);
+        check(uft::load_dictionary(root,"en","id")==dictionary);
+        check(uft::load_dictionary(root,"id","en").empty());
+        refused=false;try{uft::save_dictionary(root,"en","id","bad line");}catch(const std::invalid_argument&){refused=true;}
+        check(refused&&uft::load_dictionary(root,"en","id")==dictionary);
+        refused=false;try{uft::save_dictionary(root,"../outside","id",dictionary);}catch(const std::invalid_argument&){refused=true;}
+        check(refused);
+        uft::save_dictionary(root,"en","id","");
+        check(uft::load_dictionary(root,"en","id").empty());
+        const auto d=root/"Dictionaries/en_to_id.txt";
+        std::filesystem::remove(d);
+        std::filesystem::create_symlink(outside,d);
+        refused=false;try{uft::save_dictionary(root,"en","id",dictionary);}catch(const std::runtime_error&){refused=true;}
+        check(refused&&std::filesystem::file_size(outside)==4);
+        refused=false;try{(void)uft::load_dictionary(root,"en","id");}catch(const std::runtime_error&){refused=true;}
+        check(refused);
         std::filesystem::remove_all(path);return 0;
     }catch(...){std::filesystem::remove_all(path);return 1;}
 }

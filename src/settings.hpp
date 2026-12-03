@@ -1,6 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <string>
+#include <string_view>
 namespace uft {
 // Only non-content preferences. GPU offload deliberately resets on startup.
 struct Settings {
@@ -10,4 +11,7 @@ struct Settings {
 };
 Settings load_settings(const std::filesystem::path& root);
 void save_settings(const std::filesystem::path& root, const Settings& settings);
+// Explicit, bounded language-pair-specific dictionary I/O. Empty text clears the saved dictionary.
+std::string load_dictionary(const std::filesystem::path& root,std::string_view source,std::string_view target);
+void save_dictionary(const std::filesystem::path& root,std::string_view source,std::string_view target,std::string_view text);
 }
