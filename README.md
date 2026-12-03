@@ -2,7 +2,7 @@
 
 An early-stage, native, offline-first translation application for Debian 13 GNOME Wayland on the AMD Ryzen 7 7735HS / Radeon 680M. The repository name is UndefinedFantasticTranslator; the application and storage root use UndefinedFantasticTranslation.
 
-**Current milestone: experimental NMT preview.** CTranslate2/SentencePiece inference source and an asynchronous GUI are implemented; the new build and real-model quality are not yet verified. Only the registered NLLB-200 INT8 package is supported. LLM, automatic language detection, built-in model browser and hybrid translation are pending. No models are bundled or downloaded automatically.
+**Current milestone: dual-engine development preview.** NMT build #4 passed CTranslate2 compilation, regression tests, real NLLB inference smoke test and AppImage packaging. [Download the verified NMT artifact](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47016909538/artifacts/15677293383). The new optional HY-MT LLM adapter is implemented but not yet compiled or verified. Automatic language detection, built-in model browser and hybrid translation remain pending. No models are bundled or downloaded automatically.
 
 ## Preview build and model setup
 
@@ -15,6 +15,14 @@ bash scripts/fetch-test-model.sh --accept-noncommercial-license
 ```
 
 This optional setup script downloads only four data files from a pinned revision and checks their SHA-256 hashes before installation. No Python or executable model code is involved. The app verifies the same files when loading the model, and never performs a network request. Select explicit languages; model loading is lazy. Long lines exceeding 510 SentencePiece tokens fail rather than truncating. Beam search cancellation takes effect after the current segment/model operation. The initial NMT model is retained until exit by default. Choose CPU threads (1–16, default 8) and optionally uncheck Keep model loaded to release the model after the next translation. These controls are session-local. No claim of benchmarked quality is made.
+
+## Experimental LLM model (optional)
+
+The adapter targets Tencent's [HY-MT1.5-1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF), pinned at revision `0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd`. Read and comply with the [Tencent HY Community License](https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt) and acceptable-use restrictions before acquiring or using it. The license does not authorize use in the EU, UK or South Korea; no automatic acquisition, license acceptance or model distribution is performed. No affiliation or endorsement by Tencent is implied. The model is a development candidate, not an approved production default. CI does not download these weights or run this model because runner jurisdiction and licensing have not been verified.
+
+If eligible and accepting the license, manually download one of the official files at the pinned revision to `~/.UndefinedFantasticTranslation/Models/LLM/`, then select its quant in LLM-only mode. Q4_K_M (~1.13 GB), Q6_K (~1.47 GB) and Q8_0 (~1.91 GB) are registered with their published SHA-256 hashes. The app refuses any other file contents. Q5 variants are not published by the selected official repository; other validated models/quants may be registered later. Explicit languages only; Norwegian remains NMT-only. GPU layers default to 0 (CPU); manually increase from 1 to 16 only after confirming Vulkan0 is the target Radeon 680M. This conservative experimental limit and memory check do not guarantee desktop stability. Context is bounded, no silent truncation or partial result, no external context or hybrid evaluation yet.
+
+To compile the optional backend yourself, install `libvulkan-dev glslc`, checkout llama.cpp commit `c0d04303400e64a798506e3f2342940ae268db15`, and add `-DUFT_LLM=ON -DUFT_LLAMA_SOURCE_DIR=/path/to/llama.cpp` to the existing configuration. The AppImage uses host Vulkan loader/driver; no CUDA, servers, model weights or unrelated GPU backends are bundled.
 
 ## Build (Debian 13)
 

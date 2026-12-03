@@ -2,6 +2,10 @@
 #ifdef UFT_HAVE_NMT
 #include "nmt.hpp"
 #endif
+#ifdef UFT_HAVE_LLM
+#include "llm.hpp"
+#include "llm_registry.hpp"
+#endif
 #include <memory>
 #include <gtk/gtk.h>
 #include <cstdlib>
@@ -10,7 +14,12 @@
 namespace {
 constexpr const char* language_names[] = {"Auto detection (pending)", "English", "Indonesian", "Japanese", "German", "Norwegian Bokmal", "Norwegian Nynorsk", "Chinese (Simplified)", "Korean", "Arabic", "French", "Spanish", nullptr};
 constexpr const char* language_codes[] = {"auto", "en", "id", "ja", "de", "nb", "nn", "zh-Hans", "ko", "ar", "fr", "es"};
+#ifdef UFT_HAVE_LLM
+constexpr const char* modes[] = {"NMT only", "LLM only (preview)", "Hybrid (pending)", nullptr};
+constexpr const char* quants[] = {"Q4_K_M", "Q6_K", "Q8_0", nullptr};
+#else
 constexpr const char* modes[] = {"NMT only", "LLM only (pending)", "Hybrid (pending)", nullptr};
+#endif
 constexpr unsigned language_count = sizeof(language_codes) / sizeof(language_codes[0]);
 struct Ui {
     GtkTextBuffer* source{};
@@ -30,16 +39,26 @@ struct Ui {
     bool busy = false;
     bool closing = false;
     bool cancel_requested = false;
+    GtkDropDown* quant{};
+    GtkSpinButton* gpu_layers{};
     std::unique_ptr<uft::Engine> engine;
+    std::unique_ptr<uft::Engine> llm;
     uft::Controller controller;
     uft::Worker worker;
     explicit Ui(const std::filesystem::path& root)
+      : engine(
 #ifdef UFT_HAVE_NMT
-      : engine(std::make_unique<uft::NllbEngine>(root / "Models/NMT/nllb-200-distilled-600M-ct2-int8")),
-        controller(engine.get()), worker(controller) {}
+          std::make_unique<uft::NllbEngine>(root / "Models/NMT/nllb-200-distilled-600M-ct2-int8")
 #else
-      : controller(), worker(controller) { (void)root; }
+          nullptr
 #endif
+        ), llm(
+#ifdef UFT_HAVE_LLM
+          std::make_unique<uft::HyMtEngine>(root / "Models/LLM")
+#else
+          nullptr
+#endif
+        ), controller(engine.get(), llm.get()), worker(controller) { (void)root; }
 };
 void busy_state(Ui& u, bool busy) {
     u.busy = busy;
@@ -112,6 +131,17 @@ void translate(GtkButton*, gpointer data) {
     request.mode = static_cast<uft::Mode>(mode);
     request.resources.cpu_threads = static_cast<unsigned>(gtk_spin_button_get_value_as_int(u.cpu_threads));
     request.resources.retain_model = gtk_check_button_get_active(u.retain_model);
+#ifdef UFT_HAVE_LLM
+    if (request.mode == uft::Mode::llm) {
+        const auto index = gtk_drop_down_get_selected(u.quant);
+        if (index >= uft::hymt::models.size()) {
+            gtk_label_set_text(u.status, "Select a registered GGUF quantization.");
+            return;
+        }
+        request.resources.llm_quant = uft::hymt::models[index].quant;
+        request.resources.gpu_layers = gtk_spin_button_get_value_as_int(u.gpu_layers);
+    }
+#endif
     if (u.busy) return;
     u.cancel_requested = false;
     // The shared delivery owns only a weak GObject reference. Main-context
@@ -135,7 +165,7 @@ void clear(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
     gtk_text_buffer_set_text(u.source, "", -1);
     gtk_text_buffer_set_text(u.output, "", -1);
-    gtk_label_set_text(u.status, "Ready. Install the experimental NLLB model as described in README.");
+    gtk_label_set_text(u.status, "Ready. Install the selected translation model as described in README.");
 }
 void swap(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
@@ -202,12 +232,14 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_widget_set_margin_start(layout, 16); gtk_widget_set_margin_end(layout, 16);
     gtk_widget_set_margin_top(layout, 16); gtk_widget_set_margin_bottom(layout, 16);
     gtk_window_set_child(GTK_WINDOW(window), layout);
-    auto* title = gtk_label_new("Offline translation — NMT preview");
+    auto* title = gtk_label_new("Offline translation — engine preview");
     gtk_label_set_xalign(GTK_LABEL(title), 0);
     gtk_box_append(GTK_BOX(layout), title);
     auto* controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    u->controls = controls;
-    gtk_box_append(GTK_BOX(layout), controls);
+    auto* controls_group = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    u->controls = controls_group;
+    gtk_box_append(GTK_BOX(layout), controls_group);
+    gtk_box_append(GTK_BOX(controls_group), controls);
     gtk_box_append(GTK_BOX(controls), gtk_label_new("From"));
     u->from = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(language_names));
     gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->from));
@@ -230,6 +262,27 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_check_button_set_active(u->retain_model, TRUE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(u->retain_model), "Uncheck to unload the model when the next translation finishes, reducing idle memory usage.");
     gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->retain_model));
+#ifdef UFT_HAVE_LLM
+    auto* llm_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(controls_group), llm_controls);
+    gtk_box_append(GTK_BOX(llm_controls), gtk_label_new("HY-MT GGUF"));
+    u->quant = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(quants));
+    gtk_box_append(GTK_BOX(llm_controls), GTK_WIDGET(u->quant));
+    gtk_box_append(GTK_BOX(llm_controls), gtk_label_new("GPU layers (LLM)"));
+    u->gpu_layers = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 16, 1));
+    gtk_spin_button_set_numeric(u->gpu_layers, TRUE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(u->gpu_layers), "0 = CPU (default). Vulkan0 offload is experimental; increase cautiously.");
+    gtk_box_append(GTK_BOX(llm_controls), GTK_WIDGET(u->gpu_layers));
+    gtk_box_append(GTK_BOX(llm_controls), gtk_label_new("HY-MT: territorial license; see README"));
+    g_signal_connect(u->mode, "notify::selected", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer p) {
+        auto* state = static_cast<Ui*>(p);
+        const bool llm_mode = gtk_drop_down_get_selected(state->mode) == 1;
+        gtk_widget_set_sensitive(GTK_WIDGET(state->quant), llm_mode);
+        gtk_widget_set_sensitive(GTK_WIDGET(state->gpu_layers), llm_mode);
+    }), u);
+    gtk_widget_set_sensitive(GTK_WIDGET(u->quant), FALSE);
+    gtk_widget_set_sensitive(GTK_WIDGET(u->gpu_layers), FALSE);
+#endif
     auto* panes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_box_set_homogeneous(GTK_BOX(panes), TRUE);
     gtk_widget_set_vexpand(panes, TRUE);
@@ -243,7 +296,7 @@ void activate(GtkApplication* app, gpointer data) {
     u->clear_button = button(actions, "Clear", G_CALLBACK(clear), u);
     button(actions, "Copy translation", G_CALLBACK(copy), u);
     gtk_box_append(GTK_BOX(layout), actions);
-    u->status = GTK_LABEL(gtk_label_new("Ready. Install the experimental NLLB model as described in README."));
+    u->status = GTK_LABEL(gtk_label_new("Ready. Install the selected translation model as described in README."));
     gtk_label_set_xalign(u->status, 0);
     gtk_label_set_wrap(u->status, TRUE);
     gtk_box_append(GTK_BOX(layout), GTK_WIDGET(u->status));

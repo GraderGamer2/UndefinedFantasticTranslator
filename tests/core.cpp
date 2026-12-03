@@ -20,6 +20,20 @@ struct TestEngine : Engine {
         Result r; r.cancelled = true; return r;
     }
 };
+struct ResidencyEngine : Engine {
+    bool resident = false;
+    unsigned calls = 0;
+    ResidencyEngine* other = nullptr;
+    Capabilities capabilities() const override { return {}; }
+    void load(const std::filesystem::path&, const Resources&, std::stop_token, const Progress&) override { resident = true; }
+    void unload() noexcept override { resident = false; }
+    Result translate(const Request&, std::stop_token, const Progress&) override {
+        check(other && !other->resident);
+        resident = true;
+        ++calls;
+        Result r; r.text = "test-only"; return r;
+    }
+};
 int main() {
     char temp[] = "/tmp/uft-test-XXXXXX";
     if (!mkdtemp(temp)) return 1;
@@ -38,6 +52,17 @@ int main() {
         check(!empty.translate(r).error.empty());
         r.mode = Mode::hybrid; check(!empty.translate(r).error.empty()); r.mode = Mode::nmt;
         std::stop_source stop; stop.request_stop(); check(empty.translate(r, stop.get_token()).cancelled);
+        ResidencyEngine nmt, llm;
+        nmt.other = &llm; llm.other = &nmt;
+        Controller dual(&nmt, &llm);
+        check(dual.translate(r).error.empty() && nmt.resident && !llm.resident);
+        r.mode = Mode::llm;
+        check(dual.translate(r).error.empty() && llm.resident && !nmt.resident);
+        r.mode = Mode::hybrid;
+        check(!dual.translate(r).error.empty() && llm.resident && !nmt.resident);
+        r.mode = Mode::nmt;
+        check(dual.translate(r).error.empty() && nmt.resident && !llm.resident);
+        check(nmt.calls == 2 && llm.calls == 1);
         TestEngine engine; Controller c(&engine);
         std::promise<Result> done; auto result = done.get_future(); auto entered = engine.entered.get_future();
         Worker w(c);

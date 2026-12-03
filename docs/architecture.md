@@ -32,3 +32,12 @@ The GUI exposes CPU threads (1–16, default 8) and model retention for subseque
 ## Build dependency preflight and SDK cache
 
 Build #3 confirmed CPU-dispatched CT2 compilation; application configuration failed on the missing protobuf-lite pkg-config dependency. Ubuntu 24.04 supplies it in libprotobuf-dev. CI validates pkg-config dependencies before compiling CT2. The isolated SDK recipe is keyed by its content and pinned upstream revision; explicit restore/save preserves a successful SDK installation even if a later application test or packaging stage fails. Packaging additionally bundles the protobuf-lite ABI if linked, with its package copyright notice. Full AppImage runtime verification remains pending.
+
+
+## Experimental LLM backend
+
+Build #4 verified the NMT pipeline including real-model smoke and AppImage packaging. The next development preview compiles llama.cpp at b8100 (commit c0d04303400e64a798506e3f2342940ae268db15), with static CPU/Vulkan backends, no tools/server/examples/common or dynamic backend loading. GGML_NATIVE is off so runner hardware cannot select incompatible instructions; AVX2/FMA/F16C/BMI2 are explicit. Application LTO remains enabled; third-party LTO/PGO and GPU kernel tuning await profiling.
+
+HY-MT registry is restricted to exact publisher GGUF hashes and supported explicit languages. Source text is tokenized with special-token recognition disabled separately from trusted model markers; model weights are mmap-loaded lazily. Each request allocates bounded context and frees it after completion, retaining only model weights if enabled. One worker serializes inference and unloads the other backend before switching. CPU abort callback and operation-boundary checks enable cooperative cancellation; Vulkan dispatch itself may not be interruptible. CPU default, manual 0–16 GPU layer range, AMD Radeon 680M/Rembrandt Vulkan0 recognition, conservative memory check. No claim that the guard guarantees safety; actual hardware validation pending.
+
+Publisher references: https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/README.md and https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt. Model license restricts territory, distribution and uses; application code does not bundle or download weights. The model is optional, no Tencent endorsement. Real-model CI test is intentionally absent until runner jurisdiction/terms are verified. Model-specific quality testing and approval of broader families remain necessary.

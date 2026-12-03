@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03 — Experimental translation LLM backend (unreleased)
+
+- Verified [build #4](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47016909538): CTranslate2 SDK, GUI, core/missing-model tests, real NLLB smoke, packaging and artifact upload succeeded. Artifact 15677293383 is 10,574,042 compressed bytes including checksum; target desktop launch not verified.
+- Added optional pinned llama.cpp b8100 CPU/Vulkan adapter for publisher-provided HY-MT1.5-1.8B Q4_K_M, Q6_K and Q8_0 GGUF. Registry verifies SHA-256, explicit language coverage, and model-specific Chinese/non-Chinese prompts. Norwegian is excluded from HY-MT, remains available in NMT. No general-purpose model support.
+- Added lazy model loading, mmap, bounded input/output, publisher sampling settings with fixed seed, cancellation checks between batches/tokens, no partial result on generation failure, short-lived context/KV cache, session-local quantization and GPU layers (0–16; default 0). Restrict offload to recognized Radeon 680M/Rembrandt Vulkan0 with conservative reported-memory guard. Unload the inactive backend before switching to avoid simultaneous model residency.
+- Pinned source checkout and native static CPU/Vulkan build, no server/tools/examples/common/remote inference, no production Vulkan validation or model downloads. Include llama.cpp license in AppImage. Added registry and missing/corrupt model tests; CI compilation and actual LLM inference are not yet verified.
+- Local registry/prompt regression test compiled and passed under GCC 14.2 with C++23, Zen 3, O3 and LTO. Both staged Git blob hashes match the tested files. Reviewed pinned llama.cpp header, native example and hunyuan-dense architecture support; actual library/GUI compilation and inference still pending. Added controller residency-switch regression (awaits CI).
+- Tencent model license excludes EU/UK/South Korea; no model weights are bundled or acquired in CI. Local testing requires a user in a permitted territory to review and accept the terms. TranslateGemma and other families remain pending. No LLM quality, GPU performance or power measurements claimed. Hybrid remains pending.
+
 ## 2026-12-03 — SentencePiece dependency and SDK cache correction (unreleased)
 
 - Inspected build #3 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47011273823): CTranslate2 compiled and installed successfully with upstream ISA dispatch. CMake failed at pkg-config because sentencepiece requires protobuf-lite and protobuf-lite.pc was unavailable.

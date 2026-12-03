@@ -30,6 +30,9 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
     auto* engine = r.mode == Mode::nmt ? nmt_ : llm_;
     if (!engine) return failure("This translation engine is not available in the foundation build.");
     try {
+        // This integrated GPU shares memory with the CPU. Keep at most one engine resident.
+        if (r.mode == Mode::nmt && llm_) llm_->unload();
+        if (r.mode == Mode::llm && nmt_) nmt_->unload();
         auto result = engine->translate(r, stop, progress);
         return stop.stop_requested() ? cancelled() : std::move(result);
     } catch (...) { return stop.stop_requested() ? cancelled() : failure("Translation engine failed."); }

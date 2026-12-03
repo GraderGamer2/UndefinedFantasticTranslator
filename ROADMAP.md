@@ -13,18 +13,21 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
 - [ ] Wire granular progress reporting and test lifecycle on Wayland.
 - [ ] Add persistent settings, model selectors, status and explicit startup error handling.
-- [x] Session-local CPU threads and model retention controls; preview CI verification pending.
+- [x] Session-local CPU threads and model retention controls compiled in build #4; target UI behavior pending. Added LLM quant and offload controls, new CI pending.
 
 ## Phase 2 — NMT
-- [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. New build pending.
+- [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. Build #4 passed, including actual NLLB inference and AppImage packaging.
 - [ ] Evaluate Marian/OPUS-MT, NLLB-200 and MADLAD-400 for model/license/tokenizer/language compatibility; benchmark before selecting a default.
 - [x] Experimental NLLB adapter: lazy model loading, exact package size/SHA-256 checks, explicit language mapping, no silent truncation, preserved line separators, bounded single-job execution, beam search and optional model smoke test.
-- [ ] Run real-model smoke and tokenizer parity tests, automatic language detection, paragraph/sentence segmentation, broader language coverage and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
+- [ ] Verify tokenizer parity, automatic language detection, paragraph/sentence segmentation, broader language coverage and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
 
 ## Phase 3 — LLM
-- [ ] Pin llama.cpp CPU/Vulkan only, no server/examples/training/telemetry.
-- [ ] Verify TranslateGemma and Tencent Hy-MT model families, exact GGUF variants, licenses, supported languages and templates.
-- [ ] Implement model lifecycle, cancellation, resource controls, LLM-only translation and compatibility registry.
+- [x] Pin llama.cpp b8100 commit, static CPU/Vulkan configuration, no server/tools/examples/common/remote inference. CI compile/link verification pending.
+- [x] Research Tencent HY-MT1.5-1.8B publisher model card, license, official Q4/Q6/Q8 files and hashes, supported languages and prompt. Territorial restrictions prohibit unrestricted distribution/use; no weights in CI or AppImage.
+- [ ] Evaluate TranslateGemma and other less restrictive translation families; benchmark with reference translations before choosing defaults.
+- [x] Experimental HY-MT adapter: strict hash registry, special-token-safe prompt construction, on-demand mmap, bounded generation, CPU/Vulkan control, conservative GPU guard, context release and one-engine residency. Source implementation only.
+- [x] Local GCC 14.2 Zen 3/LTO registry/prompt tests passed; staged hashes verified.
+- [ ] Verify native compile and missing/corrupt-model and engine-switch regression tests; eligible local CPU/Vulkan smoke tests, prompt/tokenizer parity, cancellation, idle and quality measurements.
 
 ## Phase 4 — Model management
 - [ ] Explicit Hugging Face search, restrictive family registry and language/quant/license/size information.
@@ -48,9 +51,9 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. New build pending.
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). New dual-engine preview pending.
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
-- [ ] Verify preview packaging, runtime dependency/license audit and launch on Debian 13.
+- [ ] Verify dual-engine preview packaging, complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.
 
 Future document/OCR/subtitle/screen translation is out of initial scope.

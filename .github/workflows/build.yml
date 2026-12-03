@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 60
     env:
       CT2_REV: 617405f4b050e994e829d527da6caa0e0030afe7
+      LLAMA_REV: c0d04303400e64a798506e3f2342940ae268db15
       CT2_PREFIX: ${{ github.workspace }}/.deps/ct2
       CCACHE_DIR: ${{ github.workspace }}/.deps/ccache
       CCACHE_MAXSIZE: 1G
@@ -34,7 +35,7 @@ jobs:
       - name: Install native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache libdnnl-dev libsentencepiece-dev libprotobuf-dev nlohmann-json3-dev curl
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache libdnnl-dev libsentencepiece-dev libprotobuf-dev nlohmann-json3-dev libvulkan-dev glslc curl
           pkg-config --exists protobuf-lite sentencepiece glib-2.0 'gtk4 >= 4.10'
       - name: Cache compiled CTranslate2 SDK
         id: ct2-cache
@@ -59,8 +60,14 @@ jobs:
         with:
           path: .deps/ct2
           key: ${{ steps.ct2-cache.outputs.cache-primary-key }}
+      - name: Fetch pinned llama.cpp source
+        run: |
+          git init "$RUNNER_TEMP/llama"
+          git -C "$RUNNER_TEMP/llama" remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C "$RUNNER_TEMP/llama" fetch --depth=1 origin "$LLAMA_REV"
+          git -C "$RUNNER_TEMP/llama" checkout --detach FETCH_HEAD
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DUFT_LLM=ON -DUFT_LLAMA_SOURCE_DIR="$RUNNER_TEMP/llama" -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Compile
         run: cmake --build build --parallel 2
       - name: Test core and missing-model handling
@@ -73,7 +80,7 @@ jobs:
           bash scripts/fetch-test-model.sh --accept-noncommercial-license
           ./build/uft_nmt_smoke "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
       - name: Package preview AppImage
-        run: bash scripts/package-appimage.sh build "$CT2_PREFIX"
+        run: UFT_LLAMA_LICENSE="$RUNNER_TEMP/llama/LICENSE" bash scripts/package-appimage.sh build "$CT2_PREFIX"
       - name: Upload compiled preview
         uses: actions/upload-artifact@v4
         with:

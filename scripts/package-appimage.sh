@@ -36,6 +36,9 @@ for package in "${packages[@]}"; do
   fi
 done
 install -m644 LICENSE "$appdir/usr/share/licenses/application"
+if [[ -n "${UFT_LLAMA_LICENSE:-}" ]]; then
+  install -m644 "$UFT_LLAMA_LICENSE" "$appdir/usr/share/licenses/llama.cpp-LICENSE"
+fi
 strip --strip-unneeded "$appdir/usr/bin/UndefinedFantasticTranslation"
 LD_LIBRARY_PATH="$appdir/usr/lib" ldd "$appdir/usr/bin/UndefinedFantasticTranslation" | tee "$build/appimage-dependencies.txt"
 if grep -q 'not found' "$build/appimage-dependencies.txt"; then exit 1; fi
