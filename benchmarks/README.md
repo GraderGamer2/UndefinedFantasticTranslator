@@ -87,3 +87,7 @@ excludes failed rows; coverage and failures are reported separately. The
 hybrid warm metric still includes per-request model loads. Full FLORES+
 evaluation and external metric parity remain pending; no gated data was
 retrieved in this batch.
+
+## Repeatability diagnostic
+
+With the licensed NLLB package already installed and the GUI closed, run `bash scripts/check-nmt-repeatability.sh build/uft_benchmark`. Only the five project-authored smoke rows are used. It compares exact framed output SHA-256 fingerprints across two fresh default two-thread processes, one one-thread process and two fresh AVX2-limited two-thread processes. CT2_FORCE_CPU_ISA and oneDNN's separate ISA cap are diagnostic overrides, not runtime defaults. The script records CPU identity, input fixture digests, scores, latency and matches/differences; no output text is printed. A digest is not anonymization: do not use the explicit final `--fingerprint` benchmark option on sensitive text or publish private corpus fingerprints. Comparisons are descriptive, not a quality guarantee; same-run matches do not prove cross-host repeatability. The previous 83.613/86.501 chrF2 variation is unresolved. CI runs this only for a commit with [nmt-repeat] and the real-model smoke opt-in, using the same already downloaded model.

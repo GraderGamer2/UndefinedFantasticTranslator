@@ -1,4 +1,6 @@
 #include "core.hpp"
+#include "instance_lock.hpp"
+#include <glib.h>
 #include "evaluation.hpp"
 #include "model_catalog.hpp"
 #include "quality.hpp"
@@ -26,21 +28,6 @@ namespace {
 using namespace uft;
 using evaluation::Chrf;
 namespace fs=std::filesystem;
-struct Lock {
-    int fd=-1;
-    explicit Lock(const fs::path& p){
-        fd=::open(p.c_str(),O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
-        struct stat s{};
-        if(fd<0||::fstat(fd,&s)!=0||!S_ISREG(s.st_mode)||s.st_uid!=::geteuid()||
-           s.st_nlink!=1||(s.st_mode&0077)||::flock(fd,LOCK_EX|LOCK_NB)!=0){
-            if(fd>=0)::close(fd);
-            throw std::runtime_error("Application storage is locked or unsafe; close the GUI first.");
-        }
-    }
-    ~Lock(){::close(fd);}
-    Lock(const Lock&)=delete;
-    Lock& operator=(const Lock&)=delete;
-};
 int integer(std::string_view s,int lo,int hi){
     int v=0;const auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),v);
     if(e!=std::errc{}||p!=s.data()+s.size()||v<lo||v>hi)throw std::runtime_error("Invalid thread or GPU layer count.");
@@ -86,8 +73,8 @@ void print_score(const char* name,const Chrf& score,std::size_t total){
 int main(int argc,char** argv){
     ::umask(0077);
     try{
-        if((argc!=10&&argc!=11)||std::string_view(argv[1])!="--accept-model-terms"){
-            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id]\n";
+        if((argc<10||argc>12)||std::string_view(argv[1])!="--accept-model-terms"){
+            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint]\n";
             return 2;
         }
         Request r;
@@ -95,7 +82,10 @@ int main(int argc,char** argv){
         if(mode=="nmt")r.mode=Mode::nmt;else if(mode=="llm")r.mode=Mode::llm;else if(mode=="hybrid")r.mode=Mode::hybrid;else throw std::runtime_error("Unknown evaluation mode.");
         r.source=argv[3];r.target=argv[4];r.resources.cpu_threads=integer(argv[7],1,16);
         r.resources.llm_quant=argv[8];r.resources.gpu_layers=integer(argv[9],0,16);
-        const std::string_view nmt_model=argc==11?argv[10]:"nllb";
+        const std::string_view nmt_model=argc>=11?argv[10]:"nllb";
+        const bool fingerprint=argc==12&&std::string_view(argv[11])=="--fingerprint";
+        if(argc==12&&!fingerprint)throw std::runtime_error("Unknown benchmark option.");
+        if(fingerprint&&r.mode!=Mode::nmt)throw std::runtime_error("Fingerprint diagnostic supports NMT only.");
         if(nmt_model=="marian-en-id"){
             if(r.mode==Mode::llm||r.source!="en"||r.target!="id")throw std::runtime_error("Marian benchmark requires NMT or hybrid English to Indonesian.");
             r.resources.nmt_model=NmtModel::marian_en_id;
@@ -107,7 +97,8 @@ int main(int argc,char** argv){
         // Validate all rows before any model loading.
         for(std::size_t i=0;i<source.size();++i){Chrf check;check.add("",source[i]);check.add("",refs[i]);}
         const char* home=std::getenv("HOME");if(!home)throw std::runtime_error("HOME is required.");
-        Storage storage(home);storage.redirect_caches();Lock lock(storage.root()/"State/instance.lock");
+        Storage storage(home);storage.redirect_caches();InstanceLock lock(storage.root()/"State/instance.lock");
+        if(lock.status()!=LockStatus::acquired)throw std::runtime_error("Application storage is locked or unsafe; close the GUI first.");
         std::unique_ptr<Engine> nmt,llm;
 #ifdef UFT_HAVE_NMT
         nmt=std::make_unique<NllbEngine>(catalog::installed(storage.root(),0),catalog::installed(storage.root(),catalog::marian_index));
@@ -119,6 +110,15 @@ int main(int argc,char** argv){
             throw std::runtime_error("Selected engine(s) do not support this language pair.");
         Controller controller(nmt.get(),llm.get());
         Chrf primary,nmt_paired,llm_paired;
+        // Optional corpus fingerprint, intended only for non-sensitive
+        // synthetic fixtures. Frame each row by status and byte length.
+        std::unique_ptr<GChecksum,decltype(&g_checksum_free)> digest(
+            fingerprint?g_checksum_new(G_CHECKSUM_SHA256):nullptr,g_checksum_free);
+        if(fingerprint&&!digest)throw std::runtime_error("Cannot initialize output fingerprint.");
+        auto update=[&](std::string_view value){
+            if(digest)g_checksum_update(digest.get(),reinterpret_cast<const guchar*>(value.data()),static_cast<gssize>(value.size()));
+        };
+        update("uft-nmt-output-v1\n");
         std::vector<double> latency;
         std::size_t failed=0,flagged=0,incomplete=0,nmt_selected=0,llm_selected=0;
         for(std::size_t i=0;i<source.size();++i){
@@ -126,7 +126,8 @@ int main(int argc,char** argv){
             const auto start=std::chrono::steady_clock::now();
             auto out=controller.translate(r);
             latency.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
-            if(out.cancelled||!out.error.empty()||out.text.empty()){++failed;continue;}
+            if(out.cancelled||!out.error.empty()||out.text.empty()){update("F\n");++failed;continue;}
+            if(digest){update("S"+std::to_string(out.text.size())+":");update(out.text);}
             primary.add(out.text,refs[i]);
             const auto structural=quality::compare(r.text,out.text,r.source,r.target);
             if(!structural.numbers||!structural.acronyms||!structural.placeholders||!structural.line_breaks)++flagged;
@@ -160,6 +161,7 @@ int main(int argc,char** argv){
         if(!warm.empty())std::cout<<"warm_median_request_ms="<<(warm.size()%2?warm[warm.size()/2]:(warm[warm.size()/2-1]+warm[warm.size()/2])*0.5)<<'\n';
         if(::getrusage(RUSAGE_SELF,&usage)==0)std::cout<<"process_peak_rss_kib="<<usage.ru_maxrss<<'\n';
         print_score("primary",primary,source.size());
+        if(digest)std::cout<<"output_sha256="<<g_checksum_get_string(digest.get())<<'\n';
         if(r.mode==Mode::hybrid){print_score("paired_nmt",nmt_paired,source.size());print_score("paired_llm",llm_paired,source.size());}
         return failed||incomplete?1:0;
     }catch(const std::exception& e){std::cerr<<"Benchmark failed: "<<e.what()<<'\n';return 2;}

@@ -1,4 +1,7 @@
 #include "core.hpp"
+#include "instance_lock.hpp"
+#include <cstdio>
+#include <string_view>
 #include "settings.hpp"
 #ifdef UFT_HAVE_MODELS
 #include "model_manager.hpp"
@@ -734,27 +737,34 @@ void activate(GtkApplication* app, gpointer data) {
 }
 int main(int argc, char** argv) {
     ::umask(0077);
-    const char* home = std::getenv("HOME");
-    if (!home) return EXIT_FAILURE;
+    const bool diagnostic=argc==2&&std::string_view(argv[1])=="--check-startup";
+    auto finish=[&](int code,const char* message){
+        // Explicit terminal diagnostic only; ordinary launches write no
+        // application log, and these fixed messages contain no user paths.
+        if(diagnostic)std::fprintf(code?stderr:stdout,"%s\n",message);
+        return code;
+    };
+    const char* home=std::getenv("HOME");
+    if(!home||!*home)return finish(2,"HOME is missing.");
     std::filesystem::path root;
     try {
         uft::Storage storage(home);
         storage.redirect_caches();
-        root = storage.root();
-    } catch (...) { return EXIT_FAILURE; } // Fail closed, before initializing toolkit caches.
-    // Prevent two application processes from concurrently loading/removing the same files.
-    const int lock_fd = ::open((root / "State/instance.lock").c_str(), O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK, 0600);
-    if (lock_fd < 0) return EXIT_FAILURE;
-    struct stat lock_stat{};
-    if (::fstat(lock_fd, &lock_stat) != 0 || !S_ISREG(lock_stat.st_mode) || lock_stat.st_uid != ::geteuid() ||
-        lock_stat.st_nlink != 1 || (lock_stat.st_mode & 0077) || ::flock(lock_fd, LOCK_EX|LOCK_NB) != 0) {
-        ::close(lock_fd); return EXIT_FAILURE;
+        root=storage.root();
+    }catch(...){return finish(3,"Application storage is unsafe or cannot be initialized.");}
+    // The same lock is shared with the offline benchmark.
+    uft::InstanceLock lock(root/"State/instance.lock");
+    switch(lock.status()){
+        case uft::LockStatus::unsafe:return finish(4,"Application instance lock is unsafe.");
+        case uft::LockStatus::busy:return finish(5,"Another translator or benchmark instance is active.");
+        case uft::LockStatus::unavailable:return finish(6,"Cannot open or acquire application instance lock.");
+        case uft::LockStatus::acquired:break;
     }
+    if(diagnostic)return finish(0,"Storage and instance lock checks passed. Wayland and inference were not tested.");
     gdk_set_allowed_backends("wayland");
-    auto* app = gtk_application_new("io.github.GraderGamer2.UndefinedFantasticTranslation", G_APPLICATION_NON_UNIQUE);
-    g_signal_connect(app, "activate", G_CALLBACK(activate), &root);
-    const int status = g_application_run(G_APPLICATION(app), argc, argv);
+    auto* app=gtk_application_new("io.github.GraderGamer2.UndefinedFantasticTranslation",G_APPLICATION_NON_UNIQUE);
+    g_signal_connect(app,"activate",G_CALLBACK(activate),&root);
+    const int status=g_application_run(G_APPLICATION(app),argc,argv);
     g_object_unref(app);
-    ::close(lock_fd);
     return status;
 }

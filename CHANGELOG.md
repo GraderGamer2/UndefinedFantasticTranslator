@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Startup diagnostics and reproducibility instrumentation (unreleased)
+
+- Build #24 passed all 16 regressions and live Marian download/resume, local import/cancel/duplicate rejection/inference/removal; artifact 15689854035 (21,836,301 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47046341922 . NLLB five-row chrF2 returned to 86.501; cause of earlier score variation remains unverified.
+- Shared RAII instance lock for GUI and benchmark, validates private regular single-link owner file and distinguishes contention/unsafe/unavailable. Explicit `--check-startup` command provides fixed path-free terminal messages and exit codes before GUI initialization; no normal-launch logging, network or model loading. Creates normal storage and lock file; does not test Wayland. Added lock contract and headless diagnostic CI checks. Exact staged header/test blob hashes matched local GCC 14.2/C++23/O3/Zen 3/LTO standalone regression; test passed (exclusive contention, reacquire, unsafe permissions/hardlink/symlink/FIFO, unavailable parent).
+- Optional NMT benchmark output fingerprint with length-framed success rows and failure markers. Synthetic-only repeatability script runs fresh processes with default two threads, one thread, and separate CT2/oneDNN AVX2 caps; reports comparisons without output text. No inference settings changed in app; no automatic retries or ongoing profiling. Actual comparison results and integrated tests pending.
+
 ## 2026-12-03 — Verified local NMT folder imports (unreleased)
 
 - Build #23 passed 16 native regressions and real NLLB smoke; artifact 15689733614 (21,873,225 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47043673218 . Five-row chrF2 83.613 versus 86.501 in #22; variation cause unverified, no quality-parity claim.

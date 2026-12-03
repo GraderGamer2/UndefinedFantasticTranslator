@@ -76,7 +76,14 @@ jobs:
         run: python3 -B tests/test_export_flores.py
       - name: Test core and missing-model handling
         run: ctest --test-dir build --output-on-failure --verbose
+      - name: Headless startup diagnostic
+        run: |
+          export HOME="$RUNNER_TEMP/uft-startup-home"
+          mkdir -m 700 "$HOME"
+          ./build/UndefinedFantasticTranslation --check-startup
       - name: Real-model inference smoke test (explicit opt-in)
+        env:
+          UFT_REPEATABILITY: ${{ contains(github.event.head_commit.message || '', '[nmt-repeat]') && '1' || '0' }}
         if: (github.event_name == 'workflow_dispatch' && inputs.model_smoke) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[nmt-smoke]'))
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
@@ -84,6 +91,7 @@ jobs:
           bash scripts/fetch-test-model.sh --accept-noncommercial-license
           ./build/uft_nmt_smoke "$HOME/.UndefinedFantasticTranslation/Models/NMT/nllb-200-distilled-600M-ct2-int8"
           ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/smoke.en.txt benchmarks/smoke.id.txt 2 Q4_K_M 0
+          if [[ "$UFT_REPEATABILITY" == 1 ]]; then bash scripts/check-nmt-repeatability.sh build/uft_benchmark; fi
       - name: Marian runtime and model manager smoke (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[marian-runtime]')
         timeout-minutes: 10
