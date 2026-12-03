@@ -12,7 +12,14 @@ install -m644 packaging/UndefinedFantasticTranslation.desktop packaging/Undefine
 # Target Debian GNOME's GTK, glibc, libstdc++, Wayland and system graphics stack.
 # Bundle the inference-specific libraries; do not bundle host graphics drivers.
 deps=$(LD_LIBRARY_PATH="$prefix/lib" ldd "$build/UndefinedFantasticTranslation")
-for stem in libctranslate2 libdnnl libsentencepiece; do
+stems=(libctranslate2 libdnnl libsentencepiece)
+packages=(libdnnl3 libsentencepiece0)
+# SentencePiece may link a distro-specific protobuf-lite ABI. Bundle it only if actually linked.
+if awk '$1 ~ /^libprotobuf-lite\.so/ && $2 == "=>" { found=1 } END { exit !found }' <<<"$deps"; then
+  stems+=(libprotobuf-lite)
+  packages+=(libprotobuf-lite32t64)
+fi
+for stem in "${stems[@]}"; do
   source=$(awk -v p="$stem" '$1 ~ ("^" p "\\.so") && $2 == "=>" && $3 ~ "^/" {print $3; exit}' <<<"$deps")
   [[ -n "$source" ]] || { echo "Missing dependency: $stem" >&2; exit 1; }
   soname=$(readelf -d "$source" | sed -n 's/.*SONAME.*\[\([^]]*\)\].*/\1/p')
@@ -21,7 +28,7 @@ for stem in libctranslate2 libdnnl libsentencepiece; do
 done
 # Include distro copyright notices and upstream license; don't bundle model weights.
 install -m644 "$prefix/share/uft-licenses/"*-LICENSE "$appdir/usr/share/licenses/"
-for package in libdnnl3 libsentencepiece0; do
+for package in "${packages[@]}"; do
   if [[ -f "/usr/share/doc/$package/copyright" ]]; then
     install -m644 "/usr/share/doc/$package/copyright" "$appdir/usr/share/licenses/$package"
   else

@@ -34,13 +34,14 @@ jobs:
       - name: Install native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache libdnnl-dev libsentencepiece-dev nlohmann-json3-dev curl
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache libdnnl-dev libsentencepiece-dev libprotobuf-dev nlohmann-json3-dev curl
+          pkg-config --exists protobuf-lite sentencepiece glib-2.0 'gtk4 >= 4.10'
       - name: Cache compiled CTranslate2 SDK
         id: ct2-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .deps/ct2
-          key: ct2-ubuntu2404-dispatch-v2-${{ env.CT2_REV }}-${{ hashFiles('.github/workflows/build.yml') }}
+          key: ct2-ubuntu2404-dispatch-v3-${{ runner.arch }}-${{ env.CT2_REV }}-${{ hashFiles('scripts/build-ct2.sh') }}
       - name: Cache application compiler objects
         uses: actions/cache@v4
         with:
@@ -51,21 +52,13 @@ jobs:
       - name: Build pinned CPU inference library
         if: steps.ct2-cache.outputs.cache-hit != 'true'
         run: |
-          git init "$RUNNER_TEMP/ct2"
-          git -C "$RUNNER_TEMP/ct2" remote add origin https://github.com/OpenNMT/CTranslate2.git
-          git -C "$RUNNER_TEMP/ct2" fetch --depth=1 origin "$CT2_REV"
-          git -C "$RUNNER_TEMP/ct2" checkout --detach FETCH_HEAD
-          git -C "$RUNNER_TEMP/ct2" submodule update --init --recursive --depth=1
-          # Do not set -march globally: CT2 compiles separate baseline/AVX/AVX2/AVX512 kernel objects.
-          cmake -S "$RUNNER_TEMP/ct2" -B "$RUNNER_TEMP/ct2-build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$CT2_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
-            -DWITH_MKL=OFF -DWITH_DNNL=ON -DWITH_CUDA=OFF -DWITH_CUDNN=OFF \
-            -DOPENMP_RUNTIME=COMP -DBUILD_CLI=OFF -DBUILD_TESTS=OFF -DBUILD_SHARED_LIBS=ON \
-            -DENABLE_PROFILING=OFF -DENABLE_CPU_DISPATCH=ON -DCMAKE_CXX_FLAGS="-mtune=znver3"
-          cmake --build "$RUNNER_TEMP/ct2-build" --parallel 2
-          cmake --install "$RUNNER_TEMP/ct2-build"
-          install -Dm644 "$RUNNER_TEMP/ct2/LICENSE" "$CT2_PREFIX/share/uft-licenses/ctranslate2-LICENSE"
-          install -Dm644 "$RUNNER_TEMP/ct2/third_party/spdlog/LICENSE" "$CT2_PREFIX/share/uft-licenses/spdlog-LICENSE"
+          bash scripts/build-ct2.sh
+      - name: Save successfully built CTranslate2 SDK
+        if: steps.ct2-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .deps/ct2
+          key: ${{ steps.ct2-cache.outputs.cache-primary-key }}
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Compile

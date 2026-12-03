@@ -26,7 +26,7 @@ ctest --test-dir build --output-on-failure
 ./build/UndefinedFantasticTranslation
 ```
 
-Wayland is required for the GUI. The release build explicitly targets Zen 3 with IPO/LTO and section garbage collection; use `-DUFT_ZEN3=OFF` for testing on another x86-64 CPU. To test without GTK, configure with `-DUFT_BUILD_GUI=OFF`. No Python or local web server is required at runtime. The command above builds the foundation without the optional NMT engine. To build the engine, install the pinned CTranslate2 CPU SDK using the workflow recipe, install libsentencepiece-dev and nlohmann-json3-dev, and configure with `-DUFT_NMT=ON -DCMAKE_PREFIX_PATH=/path/to/ct2-prefix`.
+Wayland is required for the GUI. The release build explicitly targets Zen 3 with IPO/LTO and section garbage collection; use `-DUFT_ZEN3=OFF` for testing on another x86-64 CPU. To test without GTK, configure with `-DUFT_BUILD_GUI=OFF`. No Python or local web server is required at runtime. The command above builds the foundation without the optional NMT engine. To build the engine, install the pinned CTranslate2 CPU SDK using the workflow recipe, install libsentencepiece-dev, libprotobuf-dev and nlohmann-json3-dev, and configure with `-DUFT_NMT=ON -DCMAKE_PREFIX_PATH=/path/to/ct2-prefix`.
 
 The application initializes only `~/.UndefinedFantasticTranslation/` for its own persistent state, with owner-private directories, redirects configurable caches before toolkit initialization, and has no history, network or persistent logging implementation. The filesystem and idle behavior of third-party libraries still require on-device auditing.
 

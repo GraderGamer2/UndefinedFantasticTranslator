@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — SentencePiece dependency and SDK cache correction (unreleased)
+
+- Inspected build #3 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47011273823): CTranslate2 compiled and installed successfully with upstream ISA dispatch. CMake failed at pkg-config because sentencepiece requires protobuf-lite and protobuf-lite.pc was unavailable.
+- Added libprotobuf-dev to Ubuntu 24.04 CI and local build instructions (https://packages.ubuntu.com/noble/amd64/libprotobuf-dev/filelist). Check required pkg-config modules immediately after installing dependencies, before the expensive SDK build.
+- Extracted the unchanged CT2 build recipe into scripts/build-ct2.sh; cache key now depends on the pinned SDK revision, runner architecture and recipe, not unrelated workflow edits. Save the successfully installed SDK immediately rather than waiting for downstream build/test/package success. The previous failed workflow skipped the cache save; expect one cold build.
+- Bundle protobuf-lite and its distro copyright notice if linked, preventing a host ABI mismatch; retain existing inference library and license checks.
+- No inference algorithm, CPU dispatch or application Zen 3 optimization was altered. The new build, real-model smoke test and AppImage are still pending verification.
+
 ## 2026-12-03 — CPU dispatch build correction and inference controls (unreleased)
 
 - Inspected failed preview build #2 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47009464788). The CTranslate2 linker reported multiple definitions of AVX2 kernels in baseline, AVX and AVX2 objects. Global `-march=znver3` activated AVX2 macros in all those translation units, conflicting with upstream ISA-specific compilation.

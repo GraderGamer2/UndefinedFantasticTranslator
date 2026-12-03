@@ -16,7 +16,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Session-local CPU threads and model retention controls; preview CI verification pending.
 
 ## Phase 2 — NMT
-- [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning, verification pending.
+- [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. New build pending.
 - [ ] Evaluate Marian/OPUS-MT, NLLB-200 and MADLAD-400 for model/license/tokenizer/language compatibility; benchmark before selecting a default.
 - [x] Experimental NLLB adapter: lazy model loading, exact package size/SHA-256 checks, explicit language mapping, no silent truncation, preserved line separators, bounded single-job execution, beam search and optional model smoke test.
 - [ ] Run real-model smoke and tokenizer parity tests, automatic language detection, paragraph/sentence segmentation, broader language coverage and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
@@ -48,7 +48,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #2 failed at CT2 link; corrected build pending.
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. New build pending.
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
 - [ ] Verify preview packaging, runtime dependency/license audit and launch on Debian 13.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.
