@@ -1,5 +1,6 @@
 #include "nmt.hpp"
 #include "model_catalog.hpp"
+#include "segmentation.hpp"
 #include <ctranslate2/translator.h>
 #include <ctranslate2/logging.h>
 #include <sentencepiece_processor.h>
@@ -120,6 +121,48 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
         opts.return_end_token = true;
         opts.end_token = std::string("</s>");
         std::vector<std::vector<std::string>> prefix{{dst}};
+        bool segmented=false;
+        auto encode=[&](std::string_view body){
+            check_stop(stop);
+            std::vector<std::string> pieces;
+            if(!impl_->tokenizer.Encode(std::string(body),&pieces).ok()||pieces.empty())
+                throw std::runtime_error("Source tokenization failed.");
+            return pieces;
+        };
+        auto render=[&](std::string_view body,std::vector<std::string> pieces){
+            check_stop(stop);
+            if(const auto found=memo.find(body);found!=memo.end()){output.append(found->second);return;}
+            if(pieces.empty()||pieces.size()>510)throw std::runtime_error("Invalid segment token budget.");
+            // Current NLLB tokenizer layout: source language prefix, pieces, EOS.
+            pieces.insert(pieces.begin(), src);
+            pieces.emplace_back("</s>");
+            auto batch = impl_->translator->translate_batch({std::move(pieces)}, prefix, opts);
+            check_stop(stop);
+            if (batch.size() != 1 || batch[0].hypotheses.empty())
+                throw std::runtime_error("Translation engine returned no candidate.");
+            auto tokens = std::move(batch[0].hypotheses[0]);
+            if (tokens.size() < 3 || tokens.front() != dst || tokens.back() != "</s>")
+                throw std::runtime_error("Incomplete or invalid translation; no partial result was returned.");
+            tokens.pop_back();
+            tokens.erase(tokens.begin());
+            if (std::any_of(tokens.begin(), tokens.end(), [](const auto& token) {
+                return token == "<unk>" || token == "<s>" || token == "<pad>" || token == "</s>" || token == "<mask>" ||
+                       std::any_of(pairs.begin(), pairs.end(), [&](const auto& p){ return token == p.second; });
+            })) throw std::runtime_error("Unexpected control or unknown token in translation.");
+            for (const auto& token : tokens) {
+                const auto id = impl_->tokenizer.PieceToId(token);
+                if (id == impl_->tokenizer.unk_id() || impl_->tokenizer.IdToPiece(id) != token)
+                    throw std::runtime_error("Translation contains a token outside the SentencePiece vocabulary.");
+            }
+            std::string decoded;
+            if (!impl_->tokenizer.Decode(tokens, &decoded).ok() || decoded.empty())
+                throw std::runtime_error("Target detokenization failed.");
+            output.append(decoded);
+            if(memo.size()<64 && decoded.size()<=256*1024-memo_bytes) {
+                memo_bytes+=decoded.size();
+                memo.emplace(body,std::move(decoded));
+            }
+        };
         while (pos < request.text.size()) {
             check_stop(stop);
             const auto end = request.text.find_first_of("\r\n", pos);
@@ -131,42 +174,23 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                 const auto tail = line.find_last_not_of(" \t");
                 auto body = line.substr(start, tail-start+1);
                 output.append(line.substr(0,start));
-                if(const auto found=memo.find(body);found!=memo.end()) {
-                    output.append(found->second);
-                } else {
-                    std::vector<std::string> pieces;
-                    if (!impl_->tokenizer.Encode(std::string(body), &pieces).ok())
-                        return fail("Source tokenization failed.");
-                    if (pieces.empty() || pieces.size() > 510)
-                        return fail("A line exceeds the experimental model's 512-token input budget or could not be tokenized. Split it manually.");
-                    // Current NLLB tokenizer layout: source language prefix, pieces, EOS.
-                    pieces.insert(pieces.begin(), src);
-                    pieces.emplace_back("</s>");
-                    auto batch = impl_->translator->translate_batch({std::move(pieces)}, prefix, opts);
-                    check_stop(stop);
-                    if (batch.size() != 1 || batch[0].hypotheses.empty())
-                        return fail("Translation engine returned no candidate.");
-                    auto tokens = std::move(batch[0].hypotheses[0]);
-                    if (tokens.size() < 3 || tokens.front() != dst || tokens.back() != "</s>")
-                        return fail("Incomplete or invalid translation; no partial result was returned.");
-                    tokens.pop_back();
-                    tokens.erase(tokens.begin());
-                    if (std::any_of(tokens.begin(), tokens.end(), [](const auto& token) {
-                        return token == "<unk>" || token == "<s>" || token == "<pad>" || token == "</s>" || token == "<mask>" ||
-                               std::any_of(pairs.begin(), pairs.end(), [&](const auto& p){ return token == p.second; });
-                    })) return fail("Unexpected control or unknown token in translation.");
-                    for (const auto& token : tokens) {
-                        const auto id = impl_->tokenizer.PieceToId(token);
-                        if (id == impl_->tokenizer.unk_id() || impl_->tokenizer.IdToPiece(id) != token)
-                            return fail("Translation contains a token outside the SentencePiece vocabulary.");
-                    }
-                    std::string decoded;
-                    if (!impl_->tokenizer.Decode(tokens, &decoded).ok() || decoded.empty())
-                        return fail("Target detokenization failed.");
-                    output.append(decoded);
-                    if(memo.size()<64 && decoded.size()<=256*1024-memo_bytes) {
-                        memo_bytes+=decoded.size();
-                        memo.emplace(body,std::move(decoded));
+                if(const auto found=memo.find(body);found!=memo.end())output.append(found->second);
+                else {
+                    auto pieces=encode(body);
+                    if(pieces.size()<=510)render(body,std::move(pieces));
+                    else {
+                        segmented=true;
+                        // Do not truncate or break a single over-budget sentence.
+                        const auto chunks=segmentation::plan(body,510,[&](std::string_view part){return encode(part).size();});
+                        for(std::size_t i=0;i<chunks.size();++i){
+                            const auto& part=chunks[i];
+                            render(part.text,encode(part.text));
+                            output.append(part.separator);
+                            if(part.separator.empty()&&i+1<chunks.size()&&request.target!="ja"&&request.target!="zh-Hans")
+                                output.push_back(' ');
+                            if(output.size()>2*1024*1024)throw std::runtime_error("Translation exceeds the bounded output size.");
+                            if(progress)progress(static_cast<double>(pos+start+(part.text.data()-body.data())+part.text.size())/request.text.size());
+                        }
                     }
                 }
                 output.append(line.substr(tail+1));
@@ -182,6 +206,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
         }
         Result r;
         r.text = std::move(output);
+        if(segmented)r.warnings.emplace_back("Long lines were split at conservative sentence boundaries; cross-segment context may be lost. Review the result.");
         return r;
     } catch (const Cancelled&) { return cancelled(); }
       catch (const std::exception& e) {

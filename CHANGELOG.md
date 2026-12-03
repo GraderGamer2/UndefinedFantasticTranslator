@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Token-budget-aware NMT segmentation and model review (unreleased)
+
+- Build #13 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47031034165 ; integrated detector regressions and actual NLLB auto-source translation smoke passed. Artifact 15681994853 (21,862,791 compressed bytes).
+- For NLLB lines exceeding 510 body pieces, plan conservative sentence-boundary chunks with exact SentencePiece count checks; keep the longest fitting adjacent group, cap boundaries/chunks, preserve whitespace, reject unbreakable sentences without partial results. Existing fitting lines and beam size unchanged. Warn about context loss; no LLM segmentation or full language-aware parser yet.
+- Added pure segmentation regression cases; GCC 14.2 C++23/O3/Zen 3/LTO planner tests passed locally, exact header/test blob hashes verified. Added actual-model oversized unbreakable-line rejection smoke. Integrated NMT compilation and real successful segmented translation verification pending.
+- Document OPUS-MT, MADLAD-400 and TranslateGemma compatibility and licensing leads, strict admission gates, and memory/quality evaluation requirements in docs/model-candidates.md. No new model artifact admitted; exact conversion provenance, prompt parity and real measurements remain pending.
+
 ## 2026-12-03 — Offline source-language detection (unreleased)
 
 - Build #12 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47029129098 . Dictionaries and event-driven progress compiled; integrated regressions, real NLLB smoke and packaging succeeded. Artifact 15683087793 (20,609,510 compressed bytes).

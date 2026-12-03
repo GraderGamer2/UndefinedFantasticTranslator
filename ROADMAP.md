@@ -19,15 +19,18 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 
 ## Phase 2 — NMT
 - [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. Build #4 passed, including actual NLLB inference and AppImage packaging.
-- [ ] Evaluate Marian/OPUS-MT, NLLB-200 and MADLAD-400 for model/license/tokenizer/language compatibility; benchmark before selecting a default.
+- [x] Initial model-family review of OPUS-MT, NLLB and MADLAD-400; see docs/model-candidates.md.
+- [ ] Implement and verify additional NMT adapters, compare on references before selecting a default.
 - [x] Experimental NLLB adapter: lazy model loading, exact package size/SHA-256 checks, explicit language mapping, no silent truncation, preserved line separators, bounded single-job execution, beam search and optional model smoke test.
-- [x] Optional offline CLD2 automatic source detection with explicit abstention, supported-language mapping and controller integration; new CI and multilingual accuracy evaluation pending.
-- [ ] Verify tokenizer parity, paragraph/sentence segmentation, broader language coverage and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
+- [x] Optional offline CLD2 automatic source detection with explicit abstention, supported-language mapping and controller integration; build #13 passed integrated detector and real auto-source NLLB smoke; multilingual accuracy evaluation pending.
+- [x] Conservative token-budget-aware NLLB long-line segmentation; preserve separators, abstain on unbreakable sentences, warn about context loss; standalone planner tests passed, integrated CI pending.
+- [ ] Verify tokenizer parity, broader language coverage, full language-aware sentence segmentation, LLM long-text segmentation and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
 
 ## Phase 3 — LLM
 - [x] Pin llama.cpp b8100 commit, static CPU/Vulkan configuration, no server/tools/examples/common/remote inference. Build #5 successfully compiled and linked both engines.
 - [x] Research Tencent HY-MT1.5-1.8B publisher model card, license, official Q4/Q6/Q8 files and hashes, supported languages and prompt. Territorial restrictions prohibit unrestricted distribution/use; no weights in CI or AppImage.
-- [ ] Evaluate TranslateGemma and other less restrictive translation families; benchmark with reference translations before choosing defaults.
+- [x] Initial TranslateGemma candidate and model-terms/template review; see docs/model-candidates.md.
+- [ ] Admit verified TranslateGemma GGUF with publisher prompt parity and real CPU/Vulkan inference; benchmark before choosing defaults.
 - [x] Experimental HY-MT adapter: strict hash registry, special-token-safe prompt construction, on-demand mmap, bounded generation, CPU/Vulkan control, conservative GPU guard, context release and one-engine residency. Source implementation only.
 - [x] Local GCC 14.2 Zen 3/LTO registry/prompt tests passed; staged hashes verified.
 - [ ] Build #5 passed native compile and regression tests; eligible local CPU/Vulkan smoke tests, prompt/tokenizer parity, cancellation, idle and quality measurements.
@@ -65,7 +68,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes); build #9 passed, artifact 15679684133 (20,533,593 compressed bytes); build #10 passed, artifact 15682500293 (20,519,878 compressed bytes); build #11 passed, artifact 15681724273 (20,582,429 compressed bytes); build #12 passed, artifact 15683087793 (20,609,510 compressed bytes).
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes); build #9 passed, artifact 15679684133 (20,533,593 compressed bytes); build #10 passed, artifact 15682500293 (20,519,878 compressed bytes); build #11 passed, artifact 15681724273 (20,582,429 compressed bytes); build #12 passed, artifact 15683087793 (20,609,510 compressed bytes); build #13 passed, artifact 15681994853 (21,862,791 compressed bytes).
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
 - [ ] Build #5 dual-engine packaging verified; complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.
