@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Bounded long-text HY-MT translation (unreleased)
+
+- Build #19 passed native compilation, synthetic reference-export regression and NLLB smoke, artifact 15686314285 (21,858,630 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47037815900 .
+- HY-MT accepts up to the controller's 128 KiB UTF-8 bound, counts actual complete prompt tokens including three control markers, preserves the original whole prompt when it fits 2,560 tokens. Oversized documents are fully planned into line/sentence groups before decode, cap 256 translated parts, preserve CR/LF and surrounding spaces/tabs, reject unbreakable input. Fresh context/sampler per segment with one resident weight set, fixed existing sampling and 1,536-token generation budget; 2 MiB cumulative output bound, cancellation and no partial output. Context loss warning. No new dependencies.
+- Added standalone document planner regressions and missing-model size/cancellation cases. Complete sentence/document planner tests passed locally with GCC 14.2, C++23, O3, Zen 3 and LTO; exact header/test Git blob hashes verified. Actual licensed HY-MT inference, segmented translation quality and native integrated compilation remain pending.
+
 ## 2026-12-03 — Aligned multilingual benchmark preparation (unreleased)
 
 - Build #18 passed all 13 offline tests, real NLLB smoke, native Marian interrupted transfer (2,986,198 retained partial bytes), exact resume/integrity verification, inference and removal, and AppImage packaging. Artifact 15686186436 (21,858,629 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47035821838 .

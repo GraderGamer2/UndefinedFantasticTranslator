@@ -29,6 +29,10 @@ int main(int argc, char** argv) {
             ok = ok && !engine.translate(r, {}, {}).error.empty();
             r.target = "id"; r.resources.llm_quant = "arbitrary";
             ok = ok && !engine.translate(r, {}, {}).error.empty();
+            r.resources.llm_quant="Q4_K_M";r.text.assign(128*1024+1,'a');
+            ok=ok&&!engine.translate(r,{},{}).error.empty();
+            r.text="Good morning.";std::stop_source stop;stop.request_stop();
+            ok=ok&&engine.translate(r,stop.get_token(),{}).cancelled;
         }
         engine.unload(); cleanup();
         return ok ? 0 : 1;

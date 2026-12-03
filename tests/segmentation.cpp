@@ -25,4 +25,31 @@ int main(){
     failed=false;try{(void)plan("abcdefghijklmnop",4,count);}catch(const std::runtime_error&){failed=true;}require(failed);
     const auto e=check("First sentence. Second sentence.",17);
     require(e.size()==2&&e[0].text=="First sentence.");
+    // Count includes fixed prompt overhead, not just source text.
+    auto prompt_count=[](std::string_view x){return x.size()+3;};
+    const std::string doc="  Hello world!  Good morning!\r\n\t\r\n日本語。日本語。  ";
+    const auto parts=plan_document(doc,16,prompt_count);
+    std::string joined;
+    std::size_t translated=0;
+    for(const auto& p:parts){
+        joined+=p.text;
+        if(p.translate){require(prompt_count(p.text)<=16);++translated;}
+    }
+    require(joined==doc&&translated==4);
+    require(!parts.front().translate&&parts.front().text=="  ");
+    require(!parts.back().translate&&parts.back().text=="  ");
+    bool unbreakable=false;
+    try{(void)plan_document("Short!\nabcdefghijklmnop",10,prompt_count);}
+    catch(const std::runtime_error&){unbreakable=true;}
+    require(unbreakable);
+    bool blank=false;
+    try{(void)plan_document(" \r\n\t",10,prompt_count);}
+    catch(const std::runtime_error&){blank=true;}
+    require(blank);
+    std::string excessive;
+    for(unsigned i=0;i<257;++i)excessive+="Hi!\n";
+    bool limit=false;
+    try{(void)plan_document(excessive,10,prompt_count);}
+    catch(const std::runtime_error&){limit=true;}
+    require(limit);
 }

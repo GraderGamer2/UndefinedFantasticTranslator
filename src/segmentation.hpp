@@ -85,4 +85,52 @@ std::vector<Chunk> plan(std::string_view line,std::size_t budget,Count count){
     }
     return out;
 }
+// Oversized LLM documents: preserve original whitespace/line boundaries
+// outside translated spans. The caller counts the complete model prompt,
+// including its instruction and control tokens. Plan everything before decoding.
+struct DocumentPart { std::string_view text; bool translate; };
+template<class Count>
+std::vector<DocumentPart> plan_document(std::string_view source,std::size_t budget,Count count){
+    if(source.empty()||!budget)throw std::invalid_argument("Invalid document segmentation input.");
+    std::vector<DocumentPart> out;
+    std::size_t translated=0;
+    auto add=[&](std::string_view text,bool translate){
+        if(text.empty())return;
+        if(translate&&++translated>256)throw std::runtime_error("Too many translation segments; use smaller sections.");
+        // Merge contiguous literal spans without allocating or copying text.
+        if(!translate&&!out.empty()&&!out.back().translate&&out.back().text.data()+out.back().text.size()==text.data()){
+            out.back().text=std::string_view(out.back().text.data(),out.back().text.size()+text.size());
+        }else out.push_back({text,translate});
+        if(out.size()>1024)throw std::runtime_error("Too many document parts; use smaller sections.");
+    };
+    for(std::size_t pos=0;pos<source.size();){
+        auto end=source.find_first_of("\r\n",pos);
+        if(end==std::string_view::npos)end=source.size();
+        auto next=end;
+        if(next<source.size()){
+            ++next;
+            if(source[end]=='\r'&&next<source.size()&&source[next]=='\n')++next;
+        }
+        const auto line=source.substr(pos,end-pos);
+        const auto first=line.find_first_not_of(" \t");
+        if(first==std::string_view::npos)add(source.substr(pos,next-pos),false);
+        else {
+            const auto last=line.find_last_not_of(" \t")+1;
+            const auto body=line.substr(first,last-first);
+            add(line.substr(0,first),false);
+            const auto tokens=count(body);
+            if(tokens&&tokens<=budget)add(body,true);
+            else {
+                for(const auto& part:plan(body,budget,count)){
+                    add(part.text,true);
+                    add(part.separator,false);
+                }
+            }
+            add(source.substr(pos+last,next-pos-last),false);
+        }
+        pos=next;
+    }
+    if(!translated)throw std::runtime_error("No translatable document segments.");
+    return out;
+}
 }
