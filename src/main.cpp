@@ -1,4 +1,8 @@
 #include "core.hpp"
+#ifdef UFT_HAVE_MODELS
+#include "model_manager.hpp"
+#include "model_catalog.hpp"
+#endif
 #ifdef UFT_HAVE_NMT
 #include "nmt.hpp"
 #endif
@@ -10,6 +14,9 @@
 #include <gtk/gtk.h>
 #include <cstdlib>
 #include <sys/stat.h>
+#include <sys/file.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace {
 constexpr const char* language_names[] = {"Auto detection (pending)", "English", "Indonesian", "Japanese", "German", "Norwegian Bokmal", "Norwegian Nynorsk", "Chinese (Simplified)", "Korean", "Arabic", "French", "Spanish", nullptr};
@@ -36,6 +43,17 @@ struct Ui {
     GtkWidget* clear_button{};
     GtkSpinButton* cpu_threads{};
     GtkCheckButton* retain_model{};
+    GtkWidget* model_controls{};
+    GtkDropDown* model_choice{};
+    GtkCheckButton* model_license{};
+    GtkCheckButton* remove_confirm{};
+    GtkEntry* search{};
+    GtkLabel* model_status{};
+    bool model_operation = false;
+    unsigned operation_id = 0;
+#ifdef UFT_HAVE_MODELS
+    uft::ModelManager manager;
+#endif
     bool busy = false;
     bool closing = false;
     bool cancel_requested = false;
@@ -46,7 +64,11 @@ struct Ui {
     uft::Controller controller;
     uft::Worker worker;
     explicit Ui(const std::filesystem::path& root)
-      : engine(
+      :
+#ifdef UFT_HAVE_MODELS
+        manager(root),
+#endif
+        engine(
 #ifdef UFT_HAVE_NMT
           std::make_unique<uft::NllbEngine>(root / "Models/NMT/nllb-200-distilled-600M-ct2-int8")
 #else
@@ -67,10 +89,12 @@ void busy_state(Ui& u, bool busy) {
     gtk_widget_set_sensitive(u.controls, !busy);
     gtk_widget_set_sensitive(u.clear_button, !busy);
     gtk_widget_set_sensitive(u.source_view, !busy);
+    if (u.model_controls) gtk_widget_set_sensitive(u.model_controls, !busy);
 }
 struct Delivery {
     GWeakRef window;
     uft::Result result;
+    bool model = false;
     explicit Delivery(GtkWindow* w) { g_weak_ref_init(&window, G_OBJECT(w)); }
     ~Delivery() { g_weak_ref_clear(&window); }
 };
@@ -82,6 +106,11 @@ gboolean deliver(gpointer data) {
     if (u) {
         busy_state(*u, false);
         if (u->closing) gtk_window_destroy(GTK_WINDOW(window));
+        else if (d.model) {
+            gtk_label_set_text(u->model_status, d.result.cancelled ? "Cancelled." :
+                !d.result.error.empty() ? d.result.error.c_str() : d.result.text.c_str());
+            gtk_label_set_text(u->status, "Ready.");
+        }
         else if (u->cancel_requested || d.result.cancelled) gtk_label_set_text(u->status, "Cancelled.");
         else if (!d.result.error.empty()) gtk_label_set_text(u->status, d.result.error.c_str());
         else {
@@ -144,6 +173,8 @@ void translate(GtkButton*, gpointer data) {
 #endif
     if (u.busy) return;
     u.cancel_requested = false;
+    u.model_operation = false;
+    ++u.operation_id;
     // The shared delivery owns only a weak GObject reference. Main-context
     // dispatch never accesses a destroyed window and never performs inference.
     auto delivery = std::make_shared<Delivery>(u.window);
@@ -161,6 +192,76 @@ void translate(GtkButton*, gpointer data) {
     busy_state(u, true);
     gtk_label_set_text(u.status, "Translating / loading model...");
 }
+#ifdef UFT_HAVE_MODELS
+struct ModelProgress {
+    GWeakRef window;
+    unsigned id;
+    int percent;
+    ModelProgress(GtkWindow* w,unsigned i,int p):id(i),percent(p){g_weak_ref_init(&window,G_OBJECT(w));}
+    ~ModelProgress(){g_weak_ref_clear(&window);}
+};
+enum class ModelAction { search, inspect, download, remove };
+void model_action(Ui& u, ModelAction action) {
+    if(u.busy)return;
+    const auto index=gtk_drop_down_get_selected(u.model_choice);
+    const bool accepted=gtk_check_button_get_active(u.model_license);
+    if(action==ModelAction::download&&!accepted) {
+        gtk_label_set_text(u.model_status,"Read the selected model license and confirm eligibility first.");return;
+    }
+    if(action==ModelAction::remove&&!gtk_check_button_get_active(u.remove_confirm)) {
+        gtk_label_set_text(u.model_status,"Confirm removal of selected model and partial files first.");return;
+    }
+    const std::string query=gtk_editable_get_text(GTK_EDITABLE(u.search));
+    auto delivery=std::make_shared<Delivery>(u.window);
+    delivery->model=true;
+    u.cancel_requested=false;u.model_operation=true;
+    const auto id=++u.operation_id;
+    auto* state=&u;
+    auto operation=[state,action,index,accepted,query,id](std::stop_token stop)->uft::Result {
+        if(action==ModelAction::search)return state->manager.search(query,stop);
+        if(action==ModelAction::inspect)return state->manager.inspect(index,stop);
+        if(action==ModelAction::remove){
+            if(state->engine)state->engine->unload();
+            if(state->llm)state->llm->unload();
+            return state->manager.remove(index,stop);
+        }
+        int last=-1;
+        return state->manager.download(index,accepted,stop,[&](double f){
+            const int percent=static_cast<int>(100*f);
+            if(percent<=last)return;
+            last=percent;
+            auto* msg=new ModelProgress(state->window,id,percent);
+            g_idle_add_full(G_PRIORITY_DEFAULT,[](gpointer p)->gboolean {
+                auto& m=*static_cast<ModelProgress*>(p);
+                auto* w=g_weak_ref_get(&m.window);
+                if(w){
+                    auto* s=static_cast<Ui*>(g_object_get_data(G_OBJECT(w),"uft-ui"));
+                    if(s&&s->busy&&s->model_operation&&s->operation_id==m.id&&!s->cancel_requested){
+                        const auto label="Download: "+std::to_string(m.percent)+"% (verifying before installation)";
+                        gtk_label_set_text(s->model_status,label.c_str());
+                    }
+                    g_object_unref(w);
+                }
+                return G_SOURCE_REMOVE;
+            },msg,[](gpointer p){delete static_cast<ModelProgress*>(p);});
+        });
+    };
+    if(!u.worker.submit_operation(std::move(operation),[delivery](uft::Result result){
+        delivery->result=std::move(result);
+        auto* handle=new std::shared_ptr<Delivery>(delivery);
+        g_idle_add_full(G_PRIORITY_DEFAULT,[](gpointer p)->gboolean{
+            return deliver(static_cast<std::shared_ptr<Delivery>*>(p)->get());
+        },handle,[](gpointer p){delete static_cast<std::shared_ptr<Delivery>*>(p);});
+    })){
+        gtk_label_set_text(u.model_status,"Another operation is active.");return;
+    }
+    gtk_check_button_set_active(u.model_license,FALSE);
+    gtk_check_button_set_active(u.remove_confirm,FALSE);
+    busy_state(u,true);
+    gtk_label_set_text(u.model_status,"Working...");
+    gtk_label_set_text(u.status,"Model operation in progress. Cancel is available.");
+}
+#endif
 void clear(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
     gtk_text_buffer_set_text(u.source, "", -1);
@@ -283,6 +384,45 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_widget_set_sensitive(GTK_WIDGET(u->quant), FALSE);
     gtk_widget_set_sensitive(GTK_WIDGET(u->gpu_layers), FALSE);
 #endif
+#ifdef UFT_HAVE_MODELS
+    auto* expander=gtk_expander_new("Hugging Face model manager");
+    gtk_box_append(GTK_BOX(layout),expander);
+    auto* models_box=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
+    u->model_controls=models_box;
+    gtk_expander_set_child(GTK_EXPANDER(expander),models_box);
+    auto* search_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(models_box),search_row);
+    u->search=GTK_ENTRY(gtk_entry_new());
+    gtk_entry_set_placeholder_text(u->search,"Search approved Hugging Face repositories");
+    gtk_entry_set_max_length(u->search,128);
+    gtk_widget_set_hexpand(GTK_WIDGET(u->search),TRUE);
+    gtk_box_append(GTK_BOX(search_row),GTK_WIDGET(u->search));
+    button(search_row,"Search",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::search);}),u);
+    u->model_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(uft::catalog::dropdown.data()));
+    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_choice));
+    auto* license=gtk_label_new(nullptr);
+    gtk_label_set_markup(GTK_LABEL(license),"<a href=\"https://huggingface.co/facebook/nllb-200-distilled-600M\">NLLB model terms (CC BY-NC 4.0)</a> | <a href=\"https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt\">HY-MT license (excludes EU, UK, South Korea)</a>");
+    gtk_label_set_wrap(GTK_LABEL(license),TRUE);
+    gtk_label_set_xalign(GTK_LABEL(license),0);
+    gtk_box_append(GTK_BOX(models_box),license);
+    u->model_license=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("I reviewed and accept the selected model license and am eligible to use it."));
+    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_license));
+    auto* model_actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(models_box),model_actions);
+    button(model_actions,"Download / resume",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::download);}),u);
+    button(model_actions,"Verify installed",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::inspect);}),u);
+    u->remove_confirm=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Confirm removal"));
+    gtk_box_append(GTK_BOX(model_actions),GTK_WIDGET(u->remove_confirm));
+    button(model_actions,"Remove",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::remove);}),u);
+    g_signal_connect(u->model_choice,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
+        auto* s=static_cast<Ui*>(p);
+        gtk_check_button_set_active(s->model_license,FALSE);
+        gtk_check_button_set_active(s->remove_confirm,FALSE);
+    }),u);
+    u->model_status=GTK_LABEL(gtk_label_new("No network request until Search or Download is clicked."));
+    gtk_label_set_wrap(u->model_status,TRUE);gtk_label_set_xalign(u->model_status,0);
+    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_status));
+#endif
     auto* panes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_box_set_homogeneous(GTK_BOX(panes), TRUE);
     gtk_widget_set_vexpand(panes, TRUE);
@@ -313,10 +453,19 @@ int main(int argc, char** argv) {
         storage.redirect_caches();
         root = storage.root();
     } catch (...) { return EXIT_FAILURE; } // Fail closed, before initializing toolkit caches.
+    // Prevent two application processes from concurrently loading/removing the same files.
+    const int lock_fd = ::open((root / "State/instance.lock").c_str(), O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK, 0600);
+    if (lock_fd < 0) return EXIT_FAILURE;
+    struct stat lock_stat{};
+    if (::fstat(lock_fd, &lock_stat) != 0 || !S_ISREG(lock_stat.st_mode) || lock_stat.st_uid != ::geteuid() ||
+        lock_stat.st_nlink != 1 || (lock_stat.st_mode & 0077) || ::flock(lock_fd, LOCK_EX|LOCK_NB) != 0) {
+        ::close(lock_fd); return EXIT_FAILURE;
+    }
     gdk_set_allowed_backends("wayland");
     auto* app = gtk_application_new("io.github.GraderGamer2.UndefinedFantasticTranslation", G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(activate), &root);
     const int status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
+    ::close(lock_fd);
     return status;
 }

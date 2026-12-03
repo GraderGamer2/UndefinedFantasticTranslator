@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
             ok = !res.error.empty() && res.text.empty();
             std::ofstream(dir / "HY-MT1.5-1.8B-Q4_K_M.gguf") << "Not a model";
             res = engine.translate(r, {}, {});
-            ok = ok && res.error.find("checksum") != std::string::npos;
+            ok = ok && res.error.find("size") != std::string::npos;
             r.target = "nb";
             ok = ok && !engine.translate(r, {}, {}).error.empty();
             r.target = "id"; r.resources.llm_quant = "arbitrary";

@@ -70,6 +70,15 @@ int main() {
         check(entered.wait_for(2s) == std::future_status::ready);
         check(!w.submit(r, [](Result) {})); w.cancel();
         check(result.wait_for(2s) == std::future_status::ready); check(result.get().cancelled);
+        std::promise<Result> custom_done;
+        auto custom_result = custom_done.get_future();
+        check(w.submit_operation([](std::stop_token token) {
+            check(!token.stop_requested());
+            Result r; r.text = "custom job"; return r;
+        }, [&](Result value){ custom_done.set_value(std::move(value)); }));
+        check(custom_result.wait_for(2s) == std::future_status::ready);
+        check(custom_result.get().text == "custom job");
+        check(!w.submit_operation({}, [](Result){}));
         std::filesystem::remove_all(temp);
     } catch (const std::exception& e) { std::filesystem::remove_all(temp); std::cerr << e.what() << '\n'; return 1; }
 }

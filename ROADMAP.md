@@ -22,17 +22,18 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Verify tokenizer parity, automatic language detection, paragraph/sentence segmentation, broader language coverage and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
 
 ## Phase 3 — LLM
-- [x] Pin llama.cpp b8100 commit, static CPU/Vulkan configuration, no server/tools/examples/common/remote inference. CI compile/link verification pending.
+- [x] Pin llama.cpp b8100 commit, static CPU/Vulkan configuration, no server/tools/examples/common/remote inference. Build #5 successfully compiled and linked both engines.
 - [x] Research Tencent HY-MT1.5-1.8B publisher model card, license, official Q4/Q6/Q8 files and hashes, supported languages and prompt. Territorial restrictions prohibit unrestricted distribution/use; no weights in CI or AppImage.
 - [ ] Evaluate TranslateGemma and other less restrictive translation families; benchmark with reference translations before choosing defaults.
 - [x] Experimental HY-MT adapter: strict hash registry, special-token-safe prompt construction, on-demand mmap, bounded generation, CPU/Vulkan control, conservative GPU guard, context release and one-engine residency. Source implementation only.
 - [x] Local GCC 14.2 Zen 3/LTO registry/prompt tests passed; staged hashes verified.
-- [ ] Verify native compile and missing/corrupt-model and engine-switch regression tests; eligible local CPU/Vulkan smoke tests, prompt/tokenizer parity, cancellation, idle and quality measurements.
+- [ ] Build #5 passed native compile and regression tests; eligible local CPU/Vulkan smoke tests, prompt/tokenizer parity, cancellation, idle and quality measurements.
 
 ## Phase 4 — Model management
-- [ ] Explicit Hugging Face search, restrictive family registry and language/quant/license/size information.
-- [ ] Resumable cancellable downloads with available integrity verification, safe paths, local import and deletion.
-- [ ] Reject unverified models and remote executable code; no automatic requests.
+- [x] Native preview search with exact repository allowlist, pinned catalog, approximate sizes and license information; live test pending.
+- [x] Native resumable/cancellable HTTPS download, private staging, bounded writes, SHA-256, no-replace publish, installed verification and confirmed deletion; offline tests added, CI/live verification pending.
+- [ ] Native local file-picker import, full language filtering, paginated search, network/resume regression and on-device UX tests.
+- [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
 ## Phase 5 — Hybrid
 - [ ] Sequential candidates, terminology/format/numbers/names checks, documented uncertainties.
@@ -51,9 +52,9 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). New dual-engine preview pending.
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), new model manager preview pending.
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
-- [ ] Verify dual-engine preview packaging, complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
+- [ ] Build #5 dual-engine packaging verified; complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.
 
 Future document/OCR/subtitle/screen translation is out of initial scope.

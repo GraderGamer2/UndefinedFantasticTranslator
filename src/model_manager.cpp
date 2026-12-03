@@ -1,0 +1,317 @@
+#include "model_manager.hpp"
+#include "model_catalog.hpp"
+#include <curl/curl.h>
+#include <glib.h>
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <memory>
+#include <stdexcept>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+namespace uft {
+namespace {
+namespace fs = std::filesystem;
+struct Cancelled {};
+void check(std::stop_token s) { if(s.stop_requested()) throw Cancelled{}; }
+Result fail(std::string s) { Result r; r.error = std::move(s); return r; }
+Result ok(std::string s) { Result r; r.text = std::move(s); return r; }
+Result cancelled() { Result r; r.cancelled = true; return r; }
+template<class F> Result guarded(std::stop_token stop, F f) {
+    try { check(stop); return f(); }
+    catch(const Cancelled&) { return cancelled(); }
+    catch(const std::exception& e) { return stop.stop_requested() ? cancelled() : fail(e.what()); }
+}
+struct Fd {
+    int fd;
+    explicit Fd(int f):fd(f){if(fd<0) throw std::runtime_error("Cannot safely open model storage.");}
+    ~Fd(){::close(fd);}
+    Fd(const Fd&)=delete;
+    Fd& operator=(const Fd&)=delete;
+};
+void private_dir(const fs::path& p, bool create=false) {
+    if(create && ::mkdir(p.c_str(),0700)!=0 && errno!=EEXIST) throw std::runtime_error("Cannot create model staging directory.");
+    struct stat st{};
+    if(::lstat(p.c_str(), &st)!=0 || !S_ISDIR(st.st_mode) || st.st_uid!=::geteuid() || (st.st_mode&0077))
+        throw std::runtime_error("Model storage must be an owner-private directory, not a symlink.");
+}
+void private_regular(int fd) {
+    struct stat st{};
+    if(::fstat(fd,&st)!=0 || !S_ISREG(st.st_mode) || st.st_uid!=::geteuid() || st.st_nlink!=1 || (st.st_mode&0077))
+        throw std::runtime_error("Unsafe model staging file.");
+}
+std::uintmax_t fd_size(int fd) {
+    struct stat st{};
+    if(::fstat(fd,&st)!=0 || st.st_size<0) throw std::runtime_error("Cannot read model size.");
+    return static_cast<std::uintmax_t>(st.st_size);
+}
+struct Lock {
+    Fd fd;
+    explicit Lock(const fs::path& root):fd(::open((root/"Models/.manager.lock").c_str(), O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600)){
+        private_regular(fd.fd);
+        if(::flock(fd.fd,LOCK_EX|LOCK_NB)!=0) throw std::runtime_error("Another model management operation is running.");
+    }
+};
+void verify_root(const fs::path& root) {
+    for(const auto& p:{root,root/"Models",root/"Models/NMT",root/"Models/LLM"}) private_dir(p);
+}
+bool exists_entry(const fs::path& p) { return fs::symlink_status(p).type()!=fs::file_type::not_found; }
+bool valid_hash(int fd,std::string_view expected,std::uintmax_t exact,std::uintmax_t cap,std::stop_token stop) {
+    const auto size=fd_size(fd);
+    if(size==0||size>cap||(exact&&size!=exact)) return false;
+    if(::lseek(fd,0,SEEK_SET)<0) throw std::runtime_error("Cannot seek model file.");
+    std::unique_ptr<GChecksum,decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256),g_checksum_free);
+    if(!hash) throw std::runtime_error("Cannot initialize SHA-256.");
+    std::array<guchar,128*1024> buf;
+    for(;;) {
+        check(stop);
+        const auto n=::read(fd,buf.data(),buf.size());
+        if(n==0) break;
+        if(n<0){if(errno==EINTR)continue;throw std::runtime_error("Cannot read model file.");}
+        g_checksum_update(hash.get(),buf.data(),n);
+    }
+    return expected==g_checksum_get_string(hash.get());
+}
+bool verify_file(const fs::path& p,std::string_view hash,std::uintmax_t size,std::uintmax_t cap,std::stop_token stop) {
+    Fd fd(::open(p.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
+    struct stat st{};
+    if(::fstat(fd.fd,&st)!=0||!S_ISREG(st.st_mode)) return false;
+    return valid_hash(fd.fd,hash,size,cap,stop);
+}
+struct CurlGlobal {
+    CurlGlobal(){if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)throw std::runtime_error("Cannot initialize HTTPS.");}
+    ~CurlGlobal(){curl_global_cleanup();}
+};
+using Curl=std::unique_ptr<CURL,decltype(&curl_easy_cleanup)>;
+template<class T> void option(CURL* c,CURLoption o,T v) {
+    if(curl_easy_setopt(c,o,v)!=CURLE_OK)throw std::runtime_error("Cannot configure HTTPS.");
+}
+int stop_cb(void* p,curl_off_t,curl_off_t,curl_off_t,curl_off_t) {
+    return static_cast<std::stop_token*>(p)->stop_requested()?1:0;
+}
+Curl https(const std::string& url,std::stop_token& stop) {
+    static CurlGlobal global; (void)global;
+    Curl c(curl_easy_init(),curl_easy_cleanup);
+    if(!c)throw std::runtime_error("Cannot initialize HTTPS.");
+    option(c.get(),CURLOPT_URL,url.c_str());
+    option(c.get(),CURLOPT_PROTOCOLS_STR,"https");
+    option(c.get(),CURLOPT_REDIR_PROTOCOLS_STR,"https");
+    option(c.get(),CURLOPT_FOLLOWLOCATION,1L);
+    option(c.get(),CURLOPT_MAXREDIRS,5L);
+    option(c.get(),CURLOPT_SSL_VERIFYPEER,1L);
+    option(c.get(),CURLOPT_SSL_VERIFYHOST,2L);
+    option(c.get(),CURLOPT_NETRC,static_cast<long>(CURL_NETRC_IGNORED));
+    option(c.get(),CURLOPT_NOSIGNAL,1L);
+    option(c.get(),CURLOPT_CONNECTTIMEOUT,15L);
+    option(c.get(),CURLOPT_LOW_SPEED_LIMIT,1024L);
+    option(c.get(),CURLOPT_LOW_SPEED_TIME,45L);
+    option(c.get(),CURLOPT_FAILONERROR,1L);
+    option(c.get(),CURLOPT_NOPROGRESS,0L);
+    option(c.get(),CURLOPT_XFERINFOFUNCTION,&stop_cb);
+    option(c.get(),CURLOPT_XFERINFODATA,&stop);
+    option(c.get(),CURLOPT_USERAGENT,"UndefinedFantasticTranslation");
+    return c;
+}
+void transfer(CURL* c,std::stop_token stop) {
+    const auto code=curl_easy_perform(c);
+    check(stop);
+    if(code!=CURLE_OK)throw std::runtime_error(std::string("HTTPS operation failed: ")+curl_easy_strerror(code));
+    long status=0;
+    curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);
+    if(status<200||status>=300)throw std::runtime_error("Unexpected HTTP response.");
+}
+struct Sink {
+    int fd; std::uintmax_t written,cap; std::stop_token stop;
+    const Progress* progress; int last=-1;
+};
+size_t write_file(char* data,size_t size,size_t count,void* ptr) noexcept {
+    auto& s=*static_cast<Sink*>(ptr);
+    if(size && count>SIZE_MAX/size)return 0;
+    const size_t n=size*count;
+    if(s.stop.stop_requested()||n>s.cap-s.written)return 0;
+    size_t pos=0;
+    while(pos<n) {
+        const auto k=::write(s.fd,data+pos,n-pos);
+        if(k<0&&errno==EINTR)continue;
+        if(k<=0)return 0;
+        pos+=static_cast<size_t>(k); s.written+=static_cast<size_t>(k);
+    }
+    const int percent=static_cast<int>(100*s.written/s.cap);
+    if(percent!=s.last) {
+        s.last=percent;
+        try{if(*s.progress)(*s.progress)(static_cast<double>(s.written)/s.cap);}catch(...){return 0;}
+    }
+    return n;
+}
+void download_file(const fs::path& p,const std::string& url,std::string_view hash,std::uintmax_t exact,std::uintmax_t cap,std::stop_token stop,const Progress& progress) {
+    Fd fd(::open(p.c_str(),O_RDWR|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600));
+    private_regular(fd.fd);
+    auto offset=fd_size(fd.fd);
+    if(offset>cap)throw std::runtime_error("Partial file exceeds size limit; remove the partial installation.");
+    // Fail before transfer if the current filesystem cannot accommodate this asset.
+    if(fs::space(p.parent_path()).available < cap-offset)throw std::runtime_error("Not enough free disk space for this model asset.");
+    if(offset==exact && valid_hash(fd.fd,hash,exact,cap,stop)){
+        if(::fsync(fd.fd)!=0)throw std::runtime_error("Cannot sync verified staging file.");
+        if(progress)progress(1.0);
+        return;
+    }
+    // Full-length corrupt files cannot be resumed; discard only this staging file's contents.
+    if(offset==cap){if(::ftruncate(fd.fd,0)!=0)throw std::runtime_error("Cannot reset partial file.");offset=0;}
+    if(::lseek(fd.fd,static_cast<off_t>(offset),SEEK_SET)<0)throw std::runtime_error("Cannot seek partial file.");
+    auto c=https(url,stop);
+    Sink sink{fd.fd,offset,cap,stop,&progress};
+    option(c.get(),CURLOPT_WRITEFUNCTION,&write_file);
+    option(c.get(),CURLOPT_WRITEDATA,&sink);
+    option(c.get(),CURLOPT_MAXFILESIZE_LARGE,static_cast<curl_off_t>(cap));
+    if(offset)option(c.get(),CURLOPT_RESUME_FROM_LARGE,static_cast<curl_off_t>(offset));
+    const auto code=curl_easy_perform(c.get());
+    check(stop);
+    long status=0; curl_easy_getinfo(c.get(),CURLINFO_RESPONSE_CODE,&status);
+    if(offset && (status==200||status==416||code==CURLE_RANGE_ERROR)) {
+        if(::ftruncate(fd.fd,0)!=0)throw std::runtime_error("Cannot reset rejected resume.");
+        throw std::runtime_error("Server rejected resume. Partial file reset; click Download again.");
+    }
+    if(code!=CURLE_OK)throw std::runtime_error(std::string("Download interrupted; partial kept: ")+curl_easy_strerror(code));
+    if(status!=(offset?206:200))throw std::runtime_error("Unexpected download response.");
+    if(!valid_hash(fd.fd,hash,exact,cap,stop)) {
+        if(::ftruncate(fd.fd,0)!=0)throw std::runtime_error("Cannot reset corrupt download.");
+        throw std::runtime_error("Model checksum or size mismatch; download rejected.");
+    }
+    if(::fsync(fd.fd)!=0)throw std::runtime_error("Cannot sync verified model file.");
+}
+void publish(const fs::path& from,const fs::path& to) {
+    // Linux renameat2 is atomic and refuses to replace an existing installation.
+    if(::syscall(SYS_renameat2,AT_FDCWD,from.c_str(),AT_FDCWD,to.c_str(),1U)!=0)
+        throw std::runtime_error("Cannot publish verified model without replacing an existing entry.");
+}
+std::string url(std::string_view repo,std::string_view rev,std::string_view name) {
+    return "https://huggingface.co/"+std::string(repo)+"/resolve/"+std::string(rev)+"/"+std::string(name);
+}
+size_t write_json(char* data,size_t size,size_t count,void* ptr) noexcept {
+    auto& s=*static_cast<std::string*>(ptr);
+    if(size&&count>SIZE_MAX/size)return 0;
+    const auto n=size*count;
+    if(n>2*1024*1024-s.size())return 0;
+    try{s.append(data,n);return n;}catch(...){return 0;}
+}
+bool verify_install(const fs::path& root,size_t index,std::stop_token stop) {
+    const auto dest=catalog::installed(root,index);
+    if(index==0) {
+        if(!fs::is_directory(fs::symlink_status(dest)))return false;
+        for(const auto& item:fs::directory_iterator(dest))
+            if(std::none_of(catalog::nllb_assets.begin(),catalog::nllb_assets.end(),[&](const auto& a){return item.path().filename()==a.name;}))return false;
+        for(const auto& a:catalog::nllb_assets)
+            if(!verify_file(dest/a.name,a.sha,a.size,a.size,stop))return false;
+        return true;
+    }
+    const auto& asset=hymt::models[index-1];
+    return verify_file(dest,asset.sha256,asset.size,asset.size,stop);
+}
+}
+Result ModelManager::search(std::string query,std::stop_token stop) const {
+    return guarded(stop,[&]{
+        if(query.empty()||query.size()>128)return fail("Enter a search term (1–128 bytes).");
+        auto c=https("https://huggingface.co/api/models",stop);
+        std::unique_ptr<char,decltype(&curl_free)> escaped(curl_easy_escape(c.get(),query.c_str(),static_cast<int>(query.size())),curl_free);
+        if(!escaped)throw std::runtime_error("Cannot encode search term.");
+        const auto endpoint="https://huggingface.co/api/models?limit=100&search="+std::string(escaped.get());
+        option(c.get(),CURLOPT_URL,endpoint.c_str());
+        option(c.get(),CURLOPT_FOLLOWLOCATION,0L);
+        option(c.get(),CURLOPT_TIMEOUT,30L);
+        std::string json;
+        option(c.get(),CURLOPT_WRITEFUNCTION,&write_json);
+        option(c.get(),CURLOPT_WRITEDATA,&json);
+        transfer(c.get(),stop);
+        const auto parsed=nlohmann::json::parse(json,nullptr,false);
+        if(!parsed.is_array())return fail("Invalid Hugging Face response.");
+        bool nllb=false,hy=false;
+        for(const auto& item:parsed){
+            if(!item.is_object()||!item.contains("id")||!item["id"].is_string())continue;
+            const auto& id=item["id"].get_ref<const std::string&>();
+            nllb|=id==catalog::nllb_repo; hy|=id==catalog::hymt_repo;
+        }
+        std::string text="Approved repository matches (first 100 results): ";
+        if(nllb)text+="NLLB-200 INT8. ";
+        if(hy)text+="HY-MT1.5 Q4/Q6/Q8. ";
+        if(!nllb&&!hy)text+="None. Try nllb-200-distilled-600M or HY-MT1.5.";
+        return ok(std::move(text));
+    });
+}
+Result ModelManager::inspect(size_t index,std::stop_token stop) const {
+    return guarded(stop,[&]{
+        if(!catalog::valid(index))return fail("Invalid model selection.");
+        verify_root(root_);
+        Lock lock(root_);
+        if(!exists_entry(catalog::installed(root_,index)))return ok("Not installed. Download to install or resume.");
+        if(!verify_install(root_,index,stop))return fail("Installed entry does not match registered model.");
+        return ok("Installed and SHA-256 verified.");
+    });
+}
+Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,const Progress& progress) const {
+    return guarded(stop,[&]{
+        if(!catalog::valid(index)||!accepted)return fail("Select a model and explicitly accept its license and usage restrictions.");
+        verify_root(root_);
+        Lock lock(root_);
+        const auto dest=catalog::installed(root_,index);
+        if(exists_entry(dest)) {
+            if(verify_install(root_,index,stop))return ok("Already installed and verified.");
+            return fail("Existing model entry is invalid; remove it before downloading.");
+        }
+        if(index==0) {
+            const auto stage=dest.parent_path()/".uft-nllb-partial";
+            private_dir(stage,true);
+            for(const auto& item:fs::directory_iterator(stage))
+                if(std::none_of(catalog::nllb_assets.begin(),catalog::nllb_assets.end(),[&](const auto& a){return item.path().filename()==a.name;}))
+                    throw std::runtime_error("Unexpected file in staging directory.");
+            std::uintmax_t total=0,done=0;
+            for(const auto& a:catalog::nllb_assets)total+=a.size;
+            for(const auto& a:catalog::nllb_assets) {
+                check(stop);
+                const Progress report=[&](double f){if(progress)progress((done+f*a.size)/total);};
+                download_file(stage/a.name,url(catalog::nllb_repo,catalog::nllb_rev,a.name),a.sha,a.size,a.size,stop,report);
+                done+=a.size;
+            }
+            check(stop); publish(stage,dest);
+        } else {
+            const auto& a=hymt::models[index-1];
+            const auto stage=dest.parent_path()/("."+std::string(a.filename)+".partial");
+            download_file(stage,url(catalog::hymt_repo,hymt::revision,a.filename),a.sha256,a.size,a.size,stop,progress);
+            check(stop);publish(stage,dest);
+        }
+        if(progress)progress(1.0);
+        return ok("Model installed and verified. Select the corresponding translation mode.");
+    });
+}
+Result ModelManager::remove(size_t index,std::stop_token stop) const {
+    return guarded(stop,[&]{
+        if(!catalog::valid(index))return fail("Invalid model selection.");
+        verify_root(root_); Lock lock(root_);
+        const auto dest=catalog::installed(root_,index);
+        const auto remove_known_dir=[&](const fs::path& dir){
+            if(!exists_entry(dir))return;
+            private_dir(dir);
+            for(const auto& item:fs::directory_iterator(dir)){
+                if(std::none_of(catalog::nllb_assets.begin(),catalog::nllb_assets.end(),[&](const auto& a){return item.path().filename()==a.name;}) ||
+                   !fs::is_regular_file(item.symlink_status()))throw std::runtime_error("Unexpected entry; refusing recursive deletion.");
+            }
+            for(const auto& a:catalog::nllb_assets)fs::remove(dir/a.name);
+            fs::remove(dir);
+        };
+        const auto remove_file=[](const fs::path& p){
+            if(!exists_entry(p))return;
+            if(!fs::is_regular_file(fs::symlink_status(p)))throw std::runtime_error("Unsafe model entry; refusing deletion.");
+            fs::remove(p);
+        };
+        check(stop);
+        if(index==0){remove_known_dir(dest);remove_known_dir(dest.parent_path()/".uft-nllb-partial");}
+        else{remove_file(dest);remove_file(dest.parent_path()/("."+std::string(hymt::models[index-1].filename)+".partial"));}
+        return ok("Selected model and its partial download removed.");
+    });
+}
+}

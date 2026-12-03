@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Native model management preview (unreleased)
+
+- Verified [build #5](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47018915337): both engines compiled, CTranslate2 cache hit, all regression tests and NLLB real-model smoke passed, AppImage packaged. Artifact 15677794064 is 20,441,468 bytes compressed. HY-MT real inference and device Vulkan testing remain unverified.
+- Added optional native libcurl Hugging Face search limited to exact registered repositories, explicit model selection, license links and affirmative confirmation. No startup networking, no auth tokens or remote code.
+- Centralized NLLB asset digests between inference and model manager; reuse HY-MT registry. Download pinned data only using HTTPS, bounded writes, resumable private staging, cooperative cancellation, SHA-256 and atomic no-replace install. Added exact published GGUF byte sizes from the pinned Git LFS pointer files and check them both during inference and download; progress is byte-based. Check available disk space before each transfer.
+- Extended single blocking worker with serialized operations; native GTK model management controls, cancel, bounded progress events, verification and confirmed removal. Removal unloads resident engines; nonrecursive known-file deletion rejects unexpected entries. Model operations never write translation history. No idle polling.
+- Added offline regression tests for unaccepted license, invalid index, pre-cancellation, corrupt install, removal and symlink rejection (including partial-file symlinks before network access). Updated the LLM invalid-size test for strict byte lengths. The local GCC 14.2 C++23 Zen 3/O3/LTO registry and exact-size tests passed; both staged Git blobs matched the tested files. New compile and actual search/download/resume behavior are pending CI and local validation. Native picker import, pagination and full language filtering remain pending. Added a process-lifetime private instance lock to prevent concurrent app instances racing removal/inference, and a serialized custom-operation regression test. Host libcurl/TLS is required; target dependency audit pending.
+
 ## 2026-12-03 — Experimental translation LLM backend (unreleased)
 
 - Verified [build #4](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47016909538): CTranslate2 SDK, GUI, core/missing-model tests, real NLLB smoke, packaging and artifact upload succeeded. Artifact 15677293383 is 10,574,042 compressed bytes including checksum; target desktop launch not verified.

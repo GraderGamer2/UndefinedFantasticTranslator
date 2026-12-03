@@ -2,7 +2,7 @@
 
 An early-stage, native, offline-first translation application for Debian 13 GNOME Wayland on the AMD Ryzen 7 7735HS / Radeon 680M. The repository name is UndefinedFantasticTranslator; the application and storage root use UndefinedFantasticTranslation.
 
-**Current milestone: dual-engine development preview.** NMT build #4 passed CTranslate2 compilation, regression tests, real NLLB inference smoke test and AppImage packaging. [Download the verified NMT artifact](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47016909538/artifacts/15677293383). The new optional HY-MT LLM adapter is implemented but not yet compiled or verified. Automatic language detection, built-in model browser and hybrid translation remain pending. No models are bundled or downloaded automatically.
+**Current milestone: dual-engine development preview.** NMT build #4 passed CTranslate2 compilation, regression tests, real NLLB inference smoke test and AppImage packaging. [Download the verified NMT artifact](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47016909538/artifacts/15677293383). The optional HY-MT LLM adapter compiled in build #5; actual model inference and target Vulkan testing remain unverified. Build #5 compiled both engines, passed all CI tests including NLLB real inference, and produced a 20.44 MB compressed artifact. Native model management is now implemented in source; live networking and new compilation are pending. Automatic detection and hybrid translation remain pending. No models are bundled or downloaded automatically.
 
 ## Preview build and model setup
 
@@ -46,3 +46,10 @@ The application initializes only `~/.UndefinedFantasticTranslation/` for its own
 - [docs/architecture.md](docs/architecture.md): initial architecture and dependencies.
 
 License selection is pending the repository owner's decision; see [LICENSE](LICENSE).
+
+
+## Native model manager (preview)
+
+Expand **Hugging Face model manager**. Search explicitly sends only the search term to Hugging Face's public model API; matches are restricted to the built-in registered repositories (first 100 results). The offline selector lists registered NLLB and HY-MT variants with approximate sizes and license links. Review and affirm the selected model's terms before clicking Download / resume; no automatic acceptance. Model downloads use pinned HTTPS URLs, bounded transfers, private staging, resumable partials and SHA-256 verification before atomic installation. Both NLLB and GGUF assets have exact published byte-size and SHA-256 checks; progress is measured in transferred bytes, followed by integrity verification. The application prevents concurrent instances using an owner-private advisory lock. Cancel preserves partial files; a server rejecting the resume resets the partial and requires another click. Verify installed checks hashes without networking. Remove requires confirmation, unloads resident engines and removes only known files, including partials. Manual import still works via the documented model paths; a native file-picker import is pending. No startup network activity or model weights in AppImage.
+
+Build with `-DUFT_MODELS=ON` and `libcurl4-openssl-dev` plus existing GLib and nlohmann-json development dependencies. The target uses the host libcurl/TLS and CA trust store (Debian 13: install libcurl4t64 and ca-certificates if missing). No remote code execution, authentication tokens, Python or web server. Search coverage and live transfer/resume behavior require testing; the included offline regression deliberately does not contact Hugging Face.

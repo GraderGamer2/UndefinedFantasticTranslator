@@ -35,8 +35,8 @@ jobs:
       - name: Install native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache libdnnl-dev libsentencepiece-dev libprotobuf-dev nlohmann-json3-dev libvulkan-dev glslc curl
-          pkg-config --exists protobuf-lite sentencepiece glib-2.0 'gtk4 >= 4.10'
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config libgtk-4-dev ccache libdnnl-dev libsentencepiece-dev libprotobuf-dev nlohmann-json3-dev libvulkan-dev glslc libcurl4-openssl-dev curl
+          pkg-config --exists protobuf-lite sentencepiece glib-2.0 'gtk4 >= 4.10' 'libcurl >= 7.85'
       - name: Cache compiled CTranslate2 SDK
         id: ct2-cache
         uses: actions/cache/restore@v4
@@ -67,7 +67,7 @@ jobs:
           git -C "$RUNNER_TEMP/llama" fetch --depth=1 origin "$LLAMA_REV"
           git -C "$RUNNER_TEMP/llama" checkout --detach FETCH_HEAD
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DUFT_LLM=ON -DUFT_LLAMA_SOURCE_DIR="$RUNNER_TEMP/llama" -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DUFT_LLM=ON -DUFT_MODELS=ON -DUFT_LLAMA_SOURCE_DIR="$RUNNER_TEMP/llama" -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Compile
         run: cmake --build build --parallel 2
       - name: Test core and missing-model handling

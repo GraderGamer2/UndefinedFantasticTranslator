@@ -38,9 +38,11 @@ public:
     explicit Worker(const Controller&);
     ~Worker();
     bool submit(Request, Completion);
+    using Operation = std::function<Result(std::stop_token)>;
+    bool submit_operation(Operation, Completion);
     void cancel();
 private:
-    struct Job { Request request; Completion complete; std::stop_token stop; };
+    struct Job { Operation operation; Completion complete; std::stop_token stop; };
     const Controller& controller_;
     std::mutex mutex_;
     std::condition_variable_any cv_;

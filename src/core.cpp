@@ -40,11 +40,14 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
 Worker::Worker(const Controller& c) : controller_(c), thread_([this](std::stop_token s) { run(s); }) {}
 Worker::~Worker() { cancel(); thread_.request_stop(); cv_.notify_all(); thread_.join(); }
 bool Worker::submit(Request r, Completion complete) {
-    if (!complete) return false;
+    return submit_operation([this, request=std::move(r)](std::stop_token stop){return controller_.translate(request,stop);},std::move(complete));
+}
+bool Worker::submit_operation(Operation operation, Completion complete) {
+    if (!operation || !complete) return false;
     std::lock_guard lock(mutex_);
     if (busy_) return false;
     cancellation_ = std::stop_source{};
-    pending_.emplace(Job{std::move(r), std::move(complete), cancellation_.get_token()});
+    pending_.emplace(Job{std::move(operation), std::move(complete), cancellation_.get_token()});
     busy_ = true;
     cv_.notify_one();
     return true;
@@ -62,7 +65,9 @@ void Worker::run(std::stop_token stop) {
         auto job = std::move(*pending_);
         pending_.reset();
         lock.unlock();
-        auto result = controller_.translate(job.request, job.stop);
+        Result result;
+        try { result = job.operation(job.stop); }
+        catch (...) { result = failure("Operation failed."); }
         lock.lock();
         if (job.stop.stop_requested()) result = cancelled();
         busy_ = false;

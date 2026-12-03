@@ -29,7 +29,7 @@ struct Backend {
 };
 void verify(const fs::path& path, const hymt::Model& asset, std::stop_token stop) {
     if (!fs::is_regular_file(fs::symlink_status(path))) throw std::runtime_error("Install the selected official HY-MT GGUF in Models/LLM; see README.");
-    if (fs::file_size(path) > 3ULL * 1024 * 1024 * 1024) throw std::runtime_error("Invalid registered GGUF size.");
+    if (fs::file_size(path) != asset.size) throw std::runtime_error("Invalid registered GGUF size.");
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("Cannot open GGUF.");
     std::unique_ptr<GChecksum, decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256), g_checksum_free);
