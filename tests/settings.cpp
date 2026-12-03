@@ -15,7 +15,7 @@ int main(){
         check(uft::load_settings(root)==uft::Settings{});
         uft::Settings s{3,0,2,4,2,false};
         uft::save_settings(root,s);check(uft::load_settings(root)==s);
-        s.threads=12;uft::save_settings(root,s);check(uft::load_settings(root)==s);
+        s.threads=12;s.nmt_model=1;uft::save_settings(root,s);check(uft::load_settings(root)==s);
         auto invalid=s;invalid.threads=0;bool refused=false;
         try{uft::save_settings(root,invalid);}catch(const std::runtime_error&){refused=true;}
         check(refused&&uft::load_settings(root)==s);

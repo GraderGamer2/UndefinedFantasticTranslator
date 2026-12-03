@@ -12,6 +12,16 @@ bool valid_utf8(std::string_view text) noexcept {
     return text.empty() || (text.size()<=static_cast<std::size_t>(G_MAXSSIZE) &&
         g_utf8_validate(text.data(),static_cast<gssize>(text.size()),nullptr));
 }
+bool has_text(std::string_view text) noexcept {
+    if(text.empty()||!valid_utf8(text))return false;
+    const auto* p=text.data();
+    const auto* end=p+text.size();
+    while(p<end){
+        if(!g_unichar_isspace(g_utf8_get_char(p)))return true;
+        p=g_utf8_next_char(p);
+    }
+    return false;
+}
 namespace {
 std::string nfc(std::string_view text) {
     if(text.empty())return {};
@@ -194,8 +204,7 @@ void validate_glossary(const Glossary& glossary) {
     std::size_t bytes=0;
     for(const auto& term:glossary){
         for(const auto* value:{&term.source,&term.target}){
-            if(value->empty()||value->size()>512||trim(*value).empty()||
-               !valid_utf8(*value)||value->find_first_of("\r\n")!=std::string::npos)
+            if(value->size()>512||!has_text(*value)||value->find_first_of("\r\n")!=std::string::npos)
                 throw std::invalid_argument("Invalid glossary phrase (1–512 UTF-8 bytes, single line).");
             bytes+=value->size();
         }

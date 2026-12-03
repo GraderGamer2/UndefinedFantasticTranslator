@@ -19,4 +19,6 @@ std::vector<std::string> glossary_warnings(std::string_view source, std::string_
 Evidence compare(std::string_view source, std::string_view candidate,
                  std::string_view source_language={},std::string_view target_language={});
 bool valid_utf8(std::string_view text) noexcept;
+// Valid UTF-8 containing at least one non-whitespace Unicode scalar.
+bool has_text(std::string_view text) noexcept;
 }

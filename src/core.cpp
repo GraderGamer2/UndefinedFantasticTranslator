@@ -31,7 +31,7 @@ bool supports(const Engine& engine,const Request& r) {
     return has(r.source)&&has(r.target);
 }
 bool usable(const Result& r) {
-    return !r.cancelled && r.error.empty() && r.text.size()<=2*1024*1024 && quality::valid_utf8(r.text) && r.text.find_first_not_of(" \t\r\n")!=std::string::npos;
+    return !r.cancelled && r.error.empty() && r.text.size()<=2*1024*1024 && quality::has_text(r.text);
 }
 Result run_candidate(Engine& engine,const Request& r,std::stop_token stop,const Progress& progress) {
     try { return engine.translate(r,stop,progress); }
@@ -102,11 +102,11 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
 }
 Result Controller::translate(const Request& r, std::stop_token stop, const Progress& progress) const {
     if (stop.stop_requested()) return cancelled();
-    if (r.text.find_first_not_of(" \t\r\n") == std::string::npos) return failure("Enter source text.");
+    if (r.text.size()>128*1024||!quality::valid_utf8(r.text))return failure("Source must be valid UTF-8 and at most 128 KiB.");
+    if (!quality::has_text(r.text)) return failure("Enter source text.");
     if (r.source.empty() || r.target.empty() || r.target == "auto") return failure("Select a target language.");
     if (r.source == r.target) return failure("Source and target languages must differ.");
     if(r.mode!=Mode::nmt&&r.mode!=Mode::llm&&r.mode!=Mode::hybrid)return failure("Unknown translation mode.");
-    if(r.text.size()>128*1024||!quality::valid_utf8(r.text))return failure("Source must be valid UTF-8 and at most 128 KiB.");
     try{quality::validate_glossary(r.glossary);}catch(const std::exception& e){return failure(e.what());}
     if(r.source=="auto"){
         if(!r.glossary.empty())return failure("Select the source language explicitly before using a language-pair glossary.");
@@ -122,7 +122,7 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
             if(!result.cancelled&&result.error.empty()){
                 result.warnings.insert(result.warnings.begin(),"Automatically detected source: "+detected.language+". Verify the language if the translation appears incorrect.");
             }
-            return result;
+            return stop.stop_requested()?cancelled():std::move(result);
         }catch(const std::exception&){return stop.stop_requested()?cancelled():failure("Language detection failed. Select the source explicitly.");}
     }
     if(r.mode!=Mode::llm){
@@ -143,11 +143,11 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
         if (r.mode == Mode::llm && nmt_) nmt_->unload();
         auto result = engine->translate(r, stop, progress);
         if(stop.stop_requested())return cancelled();
-        if(result.error.empty()&&!result.cancelled&&!usable(result))return failure("Translation engine returned empty, oversized or invalid UTF-8 output.");
-        if(usable(result)) {
-            result.primary_engine=r.mode==Mode::nmt?"NMT":"LLM";
-            append_checks(result,r);
-        }
+        if(result.cancelled)return cancelled();
+        if(!result.error.empty())return failure(std::move(result.error));
+        if(!usable(result))return failure("Translation engine returned empty, oversized or invalid UTF-8 output.");
+        result.primary_engine=r.mode==Mode::nmt?"NMT":"LLM";
+        append_checks(result,r);
         return stop.stop_requested()?cancelled():std::move(result);
     } catch (...) { return stop.stop_requested() ? cancelled() : failure("Translation engine failed."); }
 }

@@ -128,6 +128,13 @@ jobs:
         run: |
           export HOME="$RUNNER_TEMP/uft-smoke-home"
           bash scripts/check-multilingual.sh build/uft_benchmark
+      - name: NLLB back-translation diagnostic (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[roundtrip]') && contains(github.event.head_commit.message, '[nmt-smoke]')
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          export HOME="$RUNNER_TEMP/uft-smoke-home"
+          ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/extended.en.txt benchmarks/extended.id.txt 2 Q4_K_M 0 nllb --roundtrip
       - name: Marian runtime and model manager smoke (explicit opt-in)
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[marian-runtime]')
         timeout-minutes: 10

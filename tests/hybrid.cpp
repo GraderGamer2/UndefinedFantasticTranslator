@@ -77,6 +77,14 @@ int main(){
         l.answer.assign(2*1024*1024+1,'x');a=c.translate(r);require(!a.error.empty()&&a.text.empty());
         n.throws=false;n.answer="Valid translation";r.mode=Mode::hybrid;
         a=c.translate(r);require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative.empty());
+        r.mode=Mode::llm;l.answer="\u00a0\u3000\t";
+        a=c.translate(r);require(!a.error.empty()&&a.text.empty());
+        l.answer="partial";l.error="failed";a=c.translate(r);
+        require(a.error=="failed"&&a.text.empty()&&a.alternative.empty());
+        l.error.clear();l.cancel=true;a=c.translate(r);
+        require(a.cancelled&&a.text.empty());l.cancel=false;
+        const auto before_blank=l.calls;r.text="\u00a0\u3000\n";
+        require(!c.translate(r).error.empty()&&l.calls==before_blank);
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

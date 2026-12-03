@@ -150,3 +150,13 @@ All 60 multilingual requests and 12 extended en→id requests completed. Extende
 The actual SacreBLEU 2.5.1 package comparison passed all 136 synthetic corpora at absolute tolerance 1e-9, as did the independent Counter reference. No native metric algorithm change. CI run https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47054153083 . This verifies tested chrF2 behavior only, not BLEU/COMET or semantic validity. NLLB five-row smoke 86.501; real 816-token long-line test (two chunks, 2039 output bytes) passed exact independent-chunk assembly, integer/piece count parity and cancellation. The differing output length from build #28 is not a controlled quality comparison.
 
 The benchmark additionally reports process-wide user and system CPU milliseconds (including load, verification, evaluation and inference). The separate matched target diagnostics artifact enables sequential local thread sweeps or explicit individual NMT/LLM/hybrid configurations. See docs/target-validation.md. Not an energy measurement, no automated production tuning. Mocked shell test passed single NMT, single LLM and available-thread sweep argument handling; actual packaged benchmark and target results pending.
+
+## Explicit back-translation experiment
+
+With an installed authorized NLLB model and the GUI closed, run:
+
+    ./build/uft_benchmark --accept-model-terms nmt en id benchmarks/extended.en.txt benchmarks/extended.id.txt 2 Q4_K_M 0 nllb --roundtrip
+
+Only NLLB NMT, at most 64 aligned rows and 4096 source bytes per row. For each successful forward result, reverse the explicit languages and translate the raw hypothesis back using the same model. Compare that reconstruction with the original source using separate corpus chrF2 and exact-row counts. Report reverse failures and time separately; forward failures also reduce round-trip coverage. If incomplete, the metric is labeled partial/non-comparable. Forward request timings in this diagnostic exclude reverse-call duration, but interleaving reverse inference changes cache behavior; do not compare them with ordinary standalone forward timings. Process RSS and CPU times include both directions. Benchmark scoring accepts hypotheses of at most 128 KiB; larger primary outputs count as failed evaluation rows and oversized alternatives as incomplete pairs. No text logged. The opt-in [roundtrip] CI step reuses the existing NLLB fixture; actual execution pending.
+
+Same-model round-trip agreement can conceal omissions, invented information and systematic errors. It also penalizes valid paraphrases. Never equate its score with forward translation accuracy, calibrated confidence, semantic similarity or candidate preference. No new runtime translation behavior or automatic back-translation.

@@ -4,6 +4,13 @@ using namespace uft::quality;
 int main(){
     const auto check=[](bool ok){if(!ok)throw std::runtime_error("Unicode quality regression");};
     check(compare("123","１２３").numbers);
+    check(!uft::quality::has_text("\u00a0\u3000\u202f\t\n"));
+    check(uft::quality::has_text("\u3000日本語"));
+    check(!uft::quality::has_text("\xc0\xaf"));
+    bool blank_rejected=false;
+    try{(void)uft::quality::parse_glossary("\u3000 => word");}
+    catch(const std::invalid_argument&){blank_rejected=true;}
+    check(blank_rejected);
     check(compare("%2$s {0} %1$d","{0} %1$d %2$s").placeholders);
     check(!compare("Amount: %.2f","Jumlah: %.3f").placeholders);
     check(!compare("{price:.2f}","{price:.3f}").placeholders);

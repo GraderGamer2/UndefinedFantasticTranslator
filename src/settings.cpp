@@ -1,4 +1,5 @@
 #include "settings.hpp"
+#include "settings_format.hpp"
 #include "quality.hpp"
 #include <algorithm>
 #include <array>
@@ -28,10 +29,6 @@ void check_file(int fd){
     struct stat st{};
     if(::fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_uid!=::geteuid()||
        st.st_nlink!=1||(st.st_mode&0077))throw std::runtime_error("Unsafe settings file.");
-}
-void validate(const Settings& s){
-    if(s.source>11||s.target>10||s.mode>2||s.threads<1||s.threads>16||s.quant>2)
-        throw std::runtime_error("Settings value out of range.");
 }
 std::filesystem::path directory(const std::filesystem::path& root, const char* name="Config"){
     check_dir(root);auto dir=root/name;check_dir(dir);return dir;
@@ -64,7 +61,7 @@ void write_private(const std::filesystem::path& path,std::string_view data){
     if(existing>=0){Fd file(existing);check_file(file.fd);}
     else if(errno!=ENOENT)throw std::runtime_error("Cannot replace unsafe private file.");
     auto pattern=(dir/".uft-save.XXXXXX").string();
-    Fd temp(::mkstemp(pattern.data()));
+    Fd temp(::mkostemp(pattern.data(),O_CLOEXEC));
     struct Cleanup{const std::string& path;~Cleanup(){::unlink(path.c_str());}} cleanup{pattern};
     for(std::size_t pos=0;pos<data.size();){
         const auto n=::write(temp.fd,data.data()+pos,data.size()-pos);
@@ -77,35 +74,16 @@ void write_private(const std::filesystem::path& path,std::string_view data){
     Fd dirfd(::open(dir.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
     if(::fsync(dirfd.fd)!=0)throw std::runtime_error("File saved but directory sync failed.");
 }
-Settings parse(std::string_view data){
-    constexpr std::array<std::string_view,7> keys{"version=","source=","target=","mode=","threads=","quant=","retain="};
-    std::array<unsigned,7> values{};
-    for(std::size_t i=0;i<keys.size();++i){
-        const auto newline=data.find('\n');
-        if(newline==std::string_view::npos||!data.starts_with(keys[i]))
-            throw std::runtime_error("Invalid settings format.");
-        const auto val=data.substr(keys[i].size(),newline-keys[i].size());
-        const auto [end,err]=std::from_chars(val.data(),val.data()+val.size(),values[i]);
-        if(err!=std::errc{}||end!=val.data()+val.size())throw std::runtime_error("Invalid settings value.");
-        data.remove_prefix(newline+1);
-    }
-    if(!data.empty()||values[0]!=1||values[6]>1)throw std::runtime_error("Unsupported settings version or content.");
-    Settings s{values[1],values[2],values[3],values[4],values[5],values[6]!=0};
-    validate(s);return s;
-}
+
 }
 Settings load_settings(const std::filesystem::path& root){
     const auto path=directory(root)/"preferences-v1";
     // Distinguish a missing preferences file from an existing malformed empty one.
     if(std::filesystem::symlink_status(path).type()==std::filesystem::file_type::not_found)return {};
-    return parse(read_private(path,1024));
+    return settings_format::parse(read_private(path,1024));
 }
 void save_settings(const std::filesystem::path& root,const Settings& s){
-    validate(s);
-    const auto data="version=1\nsource="+std::to_string(s.source)+"\ntarget="+std::to_string(s.target)+
-        "\nmode="+std::to_string(s.mode)+"\nthreads="+std::to_string(s.threads)+
-        "\nquant="+std::to_string(s.quant)+"\nretain="+std::to_string(s.retain?1:0)+"\n";
-    write_private(directory(root)/"preferences-v1",data);
+    write_private(directory(root)/"preferences-v1",settings_format::serialize(s));
 }
 std::string load_dictionary(const std::filesystem::path& root,std::string_view source,std::string_view target){
     auto text=read_private(dictionary_path(root,source,target),8192);

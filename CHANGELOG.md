@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03 — Batched desktop consistency, preference migration and round-trip diagnostics (unreleased)
+
+- Build #31 passed all 21 native regressions, actual packaged startup/unsafe-lock recovery, NLLB smoke and matched separate diagnostic (chrF2 83.613 for both). AppImage artifact 15696225635 (21,844,715 compressed bytes), diagnostic artifact 15694949750 (14,364,277 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47057602490 . No target hardware or licensed HY-MT inference claim.
+- Invalidate stale output, alternatives and checks on source/language edits using event-driven GTK callbacks with constant-time empty-buffer checks; preserve current output when swapping languages before invalidation. No timers or background inference.
+- Explicit preferences save retains NMT choice; version 2 serialized to existing path, version 1 migrated in memory with NLLB default. Older builds cannot parse version 2; no automatic rewrite. GPU offload remains session-only. Temporary private save descriptor now close-on-exec. All 13 standalone format assertions passed GCC 14.2/C++23/O3/Zen 3/LTO with three matching staged Git hashes. Full storage/GUI regression pending.
+- Reject Unicode-whitespace-only source/output/glossary phrases; controller clears partial data on failing/cancelled engine results and checks late stop after auto detection. Benchmark handles oversized hypotheses as failed/incomplete evaluation rows within its metric size bound. New integrated regressions pending.
+- Development-only opt-in NLLB round-trip experiment on <=64 aligned rows and <=4096 source bytes per row, separate reconstruction chrF2, exact matches, failures and reverse request time. Interleaving affects performance comparability; no semantic accuracy, confidence, selection or output rewriting claim. Actual experiment pending. No new runtime dependencies or decoding changes.
+
+
 ## 2026-12-03 — Batched LLM allocation, packaged verification and target diagnostics (unreleased)
 
 - Build #30 passed all 20 native tests, actual SacreBLEU 2.5.1 comparison on all 136 synthetic corpora, real NLLB 816-token/two-chunk assembly, token count parity and cancellation, Marian resume/import/removal and packaging. Artifact 15693772378 (21,847,339 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47054153083 . Five-row chrF2 86.501; no measured speed gain claimed.

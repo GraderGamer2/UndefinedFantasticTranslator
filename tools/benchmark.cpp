@@ -74,7 +74,7 @@ int main(int argc,char** argv){
     ::umask(0077);
     try{
         if((argc<10||argc>12)||std::string_view(argv[1])!="--accept-model-terms"){
-            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint]\n";
+            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint|--roundtrip]\n";
             return 2;
         }
         Request r;
@@ -84,7 +84,8 @@ int main(int argc,char** argv){
         r.resources.llm_quant=argv[8];r.resources.gpu_layers=integer(argv[9],0,16);
         const std::string_view nmt_model=argc>=11?argv[10]:"nllb";
         const bool fingerprint=argc==12&&std::string_view(argv[11])=="--fingerprint";
-        if(argc==12&&!fingerprint)throw std::runtime_error("Unknown benchmark option.");
+        const bool roundtrip=argc==12&&std::string_view(argv[11])=="--roundtrip";
+        if(argc==12&&!fingerprint&&!roundtrip)throw std::runtime_error("Unknown benchmark option.");
         if(fingerprint&&r.mode!=Mode::nmt)throw std::runtime_error("Fingerprint diagnostic supports NMT only.");
         if(nmt_model=="marian-en-id"){
             if(r.mode==Mode::llm||r.source!="en"||r.target!="id")throw std::runtime_error("Marian benchmark requires NMT or hybrid English to Indonesian.");
@@ -94,6 +95,10 @@ int main(int argc,char** argv){
         if(r.mode==Mode::nmt&&r.resources.gpu_layers!=0)throw std::runtime_error("NMT is CPU-only.");
         auto source=lines(argv[5]),refs=lines(argv[6]);
         if(source.size()!=refs.size())throw std::runtime_error("Source and reference row counts differ.");
+        if(roundtrip&&(r.mode!=Mode::nmt||nmt_model!="nllb"||source.size()>64))
+            throw std::runtime_error("Round-trip diagnostic requires NLLB NMT, at most 64 aligned rows.");
+        if(roundtrip&&std::any_of(source.begin(),source.end(),[](const auto& line){return line.size()>4096;}))
+            throw std::runtime_error("Round-trip diagnostic limits source rows to 4096 bytes.");
         // Validate all rows before any model loading.
         for(std::size_t i=0;i<source.size();++i){Chrf check;check.add("",source[i]);check.add("",refs[i]);}
         const char* home=std::getenv("HOME");if(!home)throw std::runtime_error("HOME is required.");
@@ -109,7 +114,9 @@ int main(int argc,char** argv){
         if((r.mode!=Mode::llm&&!supports(nmt.get(),r))||(r.mode!=Mode::nmt&&!supports(llm.get(),r)))
             throw std::runtime_error("Selected engine(s) do not support this language pair.");
         Controller controller(nmt.get(),llm.get());
-        Chrf primary,nmt_paired,llm_paired;
+        Chrf primary,nmt_paired,llm_paired,roundtrip_metric;
+        std::size_t reverse_failed=0,reverse_exact=0;
+        double reverse_ms=0;
         // Optional corpus fingerprint, intended only for non-sensitive
         // synthetic fixtures. Frame each row by status and byte length.
         std::unique_ptr<GChecksum,decltype(&g_checksum_free)> digest(
@@ -127,7 +134,7 @@ int main(int argc,char** argv){
             const auto start=std::chrono::steady_clock::now();
             auto out=controller.translate(r);
             latency.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
-            if(out.cancelled||!out.error.empty()||out.text.empty()){update("F\n");++failed;continue;}
+            if(out.cancelled||!out.error.empty()||out.text.size()>128*1024||!quality::has_text(out.text)){update("F\n");++failed;continue;}
             if(digest){update("S"+std::to_string(out.text.size())+":");update(out.text);}
             primary.add(out.text,refs[i]);
             const auto structural=quality::compare(r.text,out.text,r.source,r.target);
@@ -138,8 +145,21 @@ int main(int argc,char** argv){
             if(!structural.numbers||!structural.acronyms||!structural.placeholders||!structural.line_breaks)++flagged;
             if(out.primary_engine=="NMT")++nmt_selected;
             if(out.primary_engine=="LLM")++llm_selected;
+            if(roundtrip){
+                Request reverse=r;
+                std::swap(reverse.source,reverse.target);
+                reverse.text=out.text;
+                if(reverse.text.size()>128*1024){++reverse_failed;continue;}
+                const auto begin=std::chrono::steady_clock::now();
+                const auto restored=controller.translate(reverse);
+                reverse_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
+                if(restored.cancelled||!restored.error.empty()||restored.text.size()>128*1024||
+                   !quality::has_text(restored.text)){++reverse_failed;continue;}
+                roundtrip_metric.add(restored.text,source[i]);
+                if(restored.text==source[i])++reverse_exact;
+            }
             if(r.mode==Mode::hybrid){
-                if(out.alternative.empty()){++incomplete;continue;}
+                if(out.alternative.size()>128*1024||!quality::has_text(out.alternative)){++incomplete;continue;}
                 nmt_paired.add(out.primary_engine=="NMT"?out.text:out.alternative,refs[i]);
                 llm_paired.add(out.primary_engine=="LLM"?out.text:out.alternative,refs[i]);
             }
@@ -175,6 +195,13 @@ int main(int argc,char** argv){
         print_score("primary",primary,source.size());
         if(digest)std::cout<<"output_sha256="<<g_checksum_get_string(digest.get())<<'\n';
         if(r.mode==Mode::hybrid){print_score("paired_nmt",nmt_paired,source.size());print_score("paired_llm",llm_paired,source.size());}
-        return failed||incomplete?1:0;
+        if(roundtrip){
+            print_score("roundtrip_diagnostic",roundtrip_metric,source.size());
+            std::cout<<"roundtrip_exact_rows="<<reverse_exact
+                     <<"\nroundtrip_reverse_failed="<<reverse_failed
+                     <<"\nroundtrip_reverse_request_ms="<<reverse_ms
+                     <<"\nroundtrip_is_not_semantic_accuracy=true\n";
+        }
+        return failed||incomplete||reverse_failed?1:0;
     }catch(const std::exception& e){std::cerr<<"Benchmark failed: "<<e.what()<<'\n';return 2;}
 }

@@ -133,6 +133,12 @@ void reset_candidates(Ui& u) {
     gtk_label_set_text(u.primary_label,"Translation");
     gtk_label_set_text(u.checks_label,"");
 }
+void invalidate_result(Ui& u){
+    if(gtk_text_buffer_get_char_count(u.output)==0&&gtk_text_buffer_get_char_count(u.alternative)==0)return;
+    gtk_text_buffer_set_text(u.output,"",-1);
+    reset_candidates(u);
+    if(!u.busy)gtk_label_set_text(u.status,"Input or language changed. Translate again.");
+}
 struct Delivery {
     GWeakRef window;
     uft::Result result;
@@ -234,6 +240,7 @@ void save_preferences(GtkButton*, gpointer data) {
         s.mode=gtk_drop_down_get_selected(u.mode);s.threads=gtk_spin_button_get_value_as_int(u.cpu_threads);
         s.retain=gtk_check_button_get_active(u.retain_model);
         if(u.quant)s.quant=gtk_drop_down_get_selected(u.quant);
+        if(u.nmt_choice)s.nmt_model=gtk_drop_down_get_selected(u.nmt_choice);
         uft::save_settings(u.root,s);
         gtk_label_set_text(u.status,"Preferences saved. GPU offload resets to CPU at startup.");
     } catch(const std::exception& e){gtk_label_set_text(u.status,e.what());}
@@ -554,11 +561,11 @@ void swap(GtkButton*, gpointer data) {
         gtk_label_set_text(u.status, "Choose an explicit source language before swapping.");
         return;
     }
+    auto previous = read(u.output);
     gtk_drop_down_set_selected(u.from, to + 1);
     gtk_drop_down_set_selected(u.to, from - 1);
     // The glossary is directional. Do not reuse old-direction terminology.
     gtk_text_buffer_set_text(u.glossary,"",-1);
-    auto previous = read(u.output);
     if (!previous.empty()) gtk_text_buffer_set_text(u.source, previous.c_str(), -1);
     gtk_text_buffer_set_text(u.output, "", -1);
     reset_candidates(u);
@@ -672,7 +679,7 @@ void activate(GtkApplication* app, gpointer data) {
     const char* nmt_labels[]={"NLLB-200 INT8 (default)","OPUS-MT EN → ID INT8 (experimental)",nullptr};
     u->nmt_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(nmt_labels));
     gtk_box_append(GTK_BOX(nmt_row),GTK_WIDGET(u->nmt_choice));
-    gtk_widget_set_tooltip_text(GTK_WIDGET(u->nmt_choice),"OPUS-MT supports English to Indonesian only. Model choice resets to NLLB on restart.");
+    gtk_widget_set_tooltip_text(GTK_WIDGET(u->nmt_choice),"OPUS-MT supports English to Indonesian only. Save preferences to retain the selected model.");
 #endif
 #ifdef UFT_HAVE_LLM
     auto* llm_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -824,6 +831,7 @@ void activate(GtkApplication* app, gpointer data) {
         const auto s=uft::load_settings(u->root);
         gtk_drop_down_set_selected(u->from,s.source);gtk_drop_down_set_selected(u->to,s.target);
         gtk_spin_button_set_value(u->cpu_threads,s.threads);gtk_check_button_set_active(u->retain_model,s.retain);
+        if(u->nmt_choice)gtk_drop_down_set_selected(u->nmt_choice,s.nmt_model);
 #ifdef UFT_HAVE_LLM
         gtk_drop_down_set_selected(u->quant,s.quant);
 #ifdef UFT_HAVE_NMT
@@ -833,6 +841,12 @@ void activate(GtkApplication* app, gpointer data) {
 #endif
 #endif
     }catch(const std::exception&){gtk_label_set_text(u->status,"Preferences invalid or unreadable; using defaults. Save preferences to replace a regular invalid file.");}
+    // Connect only after all output/status widgets and saved preferences exist.
+    // Invalidate visible results on input changes, without reading/copying
+    // the full source on every keystroke or scheduling a timer.
+    g_signal_connect(u->source,"changed",G_CALLBACK(+[](GtkTextBuffer*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
+    for(auto* selector:{u->from,u->to})
+        g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
     gtk_window_present(GTK_WINDOW(window));
 }
 }
