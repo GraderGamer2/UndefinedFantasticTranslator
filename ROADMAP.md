@@ -62,7 +62,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Preflight installed and partial entries together before model deletion; explicit uncertain removal after commit-point errors; build #29 passed integrated tests and live Marian lifecycle.
 - [x] Partial-download byte inspection, shared GGUF bounded import verification and directory durability reporting across install paths; build #30 passed integrated tests and real Marian lifecycle.
 - [x] Entire partial package preflight before network, aggregate remaining-space check, bounded installed verification and stale catalog-status invalidation; build #33 passed integrated and live lifecycle tests.
-- [ ] Verify live multi-page search and on-device model-manager UX; live Marian resume passed in build #18. Explicit CI search smoke now adds a broad bounded public query and requires 2–5 successfully processed pages with clean exhaustion or reported page cap; execution pending.
+- [ ] Verify live multi-page search and on-device model-manager UX; live Marian resume passed in build #18. Explicit CI search smoke adds a broad bounded public query and requires 2–5 successfully processed pages with clean exhaustion or reported page cap; builds #40 and #41 passed five-page live search.
 - [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
 ## Phase 5 — Hybrid
@@ -78,7 +78,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Implement bounded opt-in same-model NLLB round-trip diagnostic (no production ranking or output rewriting); build #32 completed 12/12 reconstructions, chrF2 77.475, three exact; no semantic claim.
 - [ ] Evaluate semantic similarity and calibrate against human assessment without treating back-translation as correctness proof; initial real round-trip diagnostic passed.
 
-- [x] Keep E/e scientific exponents attached to locale-normalized mantissas, preserve negative exponent and lexical precision, reject malformed canonical exponent tokens; 34 standalone numeric assertions passed with exact staged header/test hashes. Added integrated multilingual numeric and hybrid non-regression tests. Reuse explicit Unicode line and horizontal-space scanner for glossary parsing/line counting; add dictionary round-trip regression. Integrated tests pending.
+- [x] Keep E/e scientific exponents attached to locale-normalized mantissas, preserve negative exponent and lexical precision, reject malformed canonical exponent tokens; 34 standalone numeric assertions passed with exact staged header/test hashes. Added integrated multilingual numeric and hybrid non-regression tests. Reuse explicit Unicode line and horizontal-space scanner for glossary parsing/line counting; add dictionary round-trip regression. Builds #40 and #41 passed integrated tests.
 - [ ] Extend numeric/date parsing beyond the supported narrow grammar (including localized exponent symbols, ambiguous dates and inflected terms); no semantic correctness claim.
 
 ## Phase 6 — Evaluation
@@ -131,6 +131,6 @@ Future document/OCR/subtitle/screen translation is out of initial scope.
 ## Consolidated first-test preview
 - [x] Build #40 passed 24 native tests including exponent, glossary and hybrid regressions, real NLLB smoke, and five-page live registered search. Physical model-manager UX remains open.
 - [x] Document first-test instructions in docs/first-test.md and include in matched diagnostics with all synthetic fixtures and source commit.
-- [x] Implement explicit Debian 13 userspace check (clean runtime dependencies, same verified local NLLB fixture, no network during startup/inference, no GPU devices). Execution pending.
-- [ ] Consolidated preview acceptance run and review results; selected existing deterministic diagnostics are blocking. Live public search remains availability-dependent.
+- [x] Implement explicit Debian 13 userspace check (clean runtime dependencies, same verified local NLLB fixture, no network during startup/inference, no GPU devices). Build #41 passed actual packaged startup and matched-library NLLB inference in Debian 13.
+- [x] Consolidated preview acceptance run and review: [build #41](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47081646429) passed all selected checks, including 24 native tests, 308 reference metric parity cases, live five-page search, 60 synthetic requests across 12 reciprocal directions, long NMT document/cancel, Marian lifecycle, real packaged Wayland NLLB lifecycle, bounded network/HOME checks, and offline Debian 13 userspace NLLB. Preview artifact 15705389595 (21,855,020 compressed bytes), diagnostics 15706158393 (14,383,300 compressed bytes). Tested source commit `0c8b9f7d45f09235d75d47917c9292cfe3e7e574`. The experimental Marian candidate admission probe was not selected; HY-MT actual weights were not tested. Live search remains availability-dependent. First desktop test is the next gate, not further speculative feature expansion.
 - [ ] First desktop test and outstanding release gates above. Do not expand scope merely to postpone real-device testing.

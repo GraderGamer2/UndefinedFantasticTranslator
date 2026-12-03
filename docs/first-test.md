@@ -2,6 +2,8 @@
 
 Download the preview and (optionally) target diagnostics ZIPs from the same successful [Actions run](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/workflows/build.yml). Artifacts expire after 14 days. Do not mix files from different builds.
 
+Verified first-test preview: [build #41](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47081646429), [AppImage ZIP](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47081646429/artifacts/15705389595), [matching diagnostics ZIP](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47081646429/artifacts/15706158393). Source commit `0c8b9f7d45f09235d75d47917c9292cfe3e7e574`. All selected CI acceptance checks passed, including Debian 13 network-disabled userspace NLLB inference. Physical desktop, authorized LLM/hybrid and Vulkan are still unverified.
+
 ## Start the app
 
 Extract the preview ZIP. In its directory run:

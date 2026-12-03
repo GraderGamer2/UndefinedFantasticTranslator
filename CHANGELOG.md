@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Consolidated preview acceptance passed (documentation only)
+
+- [Build #41](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47081646429) successfully completed all selected checks at source commit `0c8b9f7d45f09235d75d47917c9292cfe3e7e574`. Preview artifact [15705389595](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47081646429/artifacts/15705389595) (21,855,020 compressed bytes); matching diagnostics [15706158393](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47081646429/artifacts/15706158393) (14,383,300 compressed bytes). No model weights in artifacts. No production release published.
+- 24/24 native tests; 136 chrF2 and 172 BLEU-13a direct SacreBLEU 2.5.1 comparisons; live five-page search; real NLLB and Marian lifecycle; 12 reciprocal multilingual directions (60 synthetic requests); 816-token two-chunk document assembly and cancellation; 12/12 round-trip reconstructions (chrF2 77.475, BLEU 63.815, three exact); model-free and NLLB packaged Wayland lifecycle, limited IPv4/IPv6 traces and disposable HOME checks; packaged reverse corpus and inference trace; expected missing-weight rejection for LLM lifecycle.
+- Debian 13 slim userspace compatibility: actual packaged startup and matched-library NLLB inference completed with networking disabled, read-only inputs, no GPU devices, no extra capabilities; image ID sha256:38c30e18367a4145c59f8a4e02ad5910d710ef4b15df343d7125f22925828a4f. Five-row synthetic NLLB en→id chrF2 86.501, BLEU 78.223 both in CI host and Debian container; not representative quality or target performance. Paired 12-row NLLB vs Marian chrF2 75.923/71.980 and BLEU 59.879/51.516. Retained NMT idle CPU 2455 microseconds in a bounded CI sample, not target power or proof of no wakeups.
+- Actual HY-MT/dual-model inference, physical Debian GNOME/IME/clipboard, Radeon 680M Vulkan, target resource measurements, representative licensed corpus and application license choice remain acceptance gates. Experimental Marian candidate admission probe was not selected. The tested container shares the runner kernel and CPU. Documentation refresh only; no workflow or code changes.
+
+
 ## 2026-12-03 — Consolidated first-test preview
 
 - Build #40 passed 24/24 native regressions, live registered search (five pages), real NLLB inference, packaged startup and matched benchmark. Synthetic en→id chrF2 86.501, BLEU 78.223 on five rows. Preview 15706476444 (21,855,116 compressed bytes), diagnostics 15705502125: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47079350810 .
