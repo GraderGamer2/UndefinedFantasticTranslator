@@ -24,7 +24,7 @@
 #include <unistd.h>
 
 namespace {
-constexpr const char* language_names[] = {"Auto detection (pending)", "English", "Indonesian", "Japanese", "German", "Norwegian Bokmal", "Norwegian Nynorsk", "Chinese (Simplified)", "Korean", "Arabic", "French", "Spanish", nullptr};
+constexpr const char* language_names[] = {"Auto detect (experimental)", "English", "Indonesian", "Japanese", "German", "Norwegian Bokmal", "Norwegian Nynorsk", "Chinese (Simplified)", "Korean", "Arabic", "French", "Spanish", nullptr};
 constexpr const char* language_codes[] = {"auto", "en", "id", "ja", "de", "nb", "nn", "zh-Hans", "ko", "ar", "fr", "es"};
 #ifdef UFT_HAVE_LLM
 #ifdef UFT_HAVE_NMT

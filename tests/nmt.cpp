@@ -41,6 +41,17 @@ int main(int argc, char** argv) {
             r.source = "auto";
             valid = valid && !engine.translate(r, {}, {}).error.empty();
         }
+#ifdef UFT_TEST_AUTO_DETECTION
+        if(argc==2 && valid){
+            uft::Controller controller(&engine);
+            r.source="auto";r.target="id";
+            r.text="This is a simple English paragraph about the weather. The sun is shining today, and we are going for a walk through the park before having lunch with our friends.";
+            const auto detected=controller.translate(r);
+            valid=detected.error.empty()&&!detected.text.empty()&&
+                  !detected.warnings.empty()&&detected.warnings.front().starts_with("Automatically detected source: en.");
+            if(!valid)std::cerr<<"Auto-source NMT smoke failed: "<<detected.error<<'\n';
+        }
+#endif
         if(argc==2 && valid) {
             // Diagnostic only: process CPU time during a quiet retained-model interval.
             // No timing threshold for shared CI and no app-runtime timer.

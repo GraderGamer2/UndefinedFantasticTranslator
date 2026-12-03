@@ -1,5 +1,6 @@
 #include "core.hpp"
 #include "quality.hpp"
+#include "detection.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -97,6 +98,23 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
     if (r.source == r.target) return failure("Source and target languages must differ.");
     if(r.text.size()>128*1024||!quality::valid_utf8(r.text))return failure("Source must be valid UTF-8 and at most 128 KiB.");
     try{quality::validate_glossary(r.glossary);}catch(const std::exception& e){return failure(e.what());}
+    if(r.source=="auto"){
+        if(!r.glossary.empty())return failure("Select the source language explicitly before using a language-pair glossary.");
+        try {
+            const auto detected=detect_language(r.text);
+            if(stop.stop_requested())return cancelled();
+            if(detected.language.empty())return failure(detected.error);
+            if(detected.language==r.target)return failure("Automatically detected source matches the target. Select another target or confirm the source explicitly.");
+            // The same explicit detected source reaches both hybrid candidates.
+            auto resolved=r;
+            resolved.source=detected.language;
+            auto result=translate(resolved,stop,progress);
+            if(!result.cancelled&&result.error.empty()){
+                result.warnings.insert(result.warnings.begin(),"Automatically detected source: "+detected.language+". Verify the language if the translation appears incorrect.");
+            }
+            return result;
+        }catch(const std::exception&){return stop.stop_requested()?cancelled():failure("Language detection failed. Select the source explicitly.");}
+    }
     if (r.mode == Mode::hybrid) {
         if(!nmt_||!llm_)return failure("Hybrid requires both translation engines.");
         try { return hybrid(*nmt_,*llm_,r,stop,progress); }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Offline source-language detection (unreleased)
+
+- Build #12 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47029129098 . Dictionaries and event-driven progress compiled; integrated regressions, real NLLB smoke and packaging succeeded. Artifact 15683087793 (20,609,510 compressed bytes).
+- Add optional native CLD2 source identification, enabled in CI. Bounded valid UTF-8 input, minimum 20 Unicode letters, conservative detector reliability and dominant-language coverage thresholds. Abstain on short, mixed or unsupported text; require explicit Norwegian variety and glossary language pair. No network, polling or separate model download. Source code shown in warnings; hybrid uses one resolved language for both engines.
+- Bundle libcld2 and its distro copyright notice in preview AppImage when linked. Native tests cover representative English/Indonesian detection, unsupported/ambiguous input, controller resolution and cancellation. Added actual NLLB auto-source smoke in the opt-in model test. Local compilation not performed (CLD2/GTK development dependencies unavailable in this environment). CI pending; thresholds uncalibrated and substantive detection accuracy tests pending. No claims of full mixed-language detection.
+
+
 ## 2026-12-03 — Explicit dictionaries and translation progress (unreleased)
 
 - Verified [build #11](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47026806319): integrated CI passed including Unicode checks and session glossary, NLLB smoke/benchmark and AppImage packaging. Artifact 15681724273 (20,582,429 compressed bytes).

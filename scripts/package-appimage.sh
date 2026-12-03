@@ -14,6 +14,10 @@ install -m644 packaging/UndefinedFantasticTranslation.desktop packaging/Undefine
 deps=$(LD_LIBRARY_PATH="$prefix/lib" ldd "$build/UndefinedFantasticTranslation")
 stems=(libctranslate2 libdnnl libsentencepiece)
 packages=(libdnnl3 libsentencepiece0)
+if awk '$1 ~ /^libcld2\.so/ && $2 == "=>" { found=1 } END { exit !found }' <<<"$deps"; then
+  stems+=(libcld2)
+  packages+=(libcld2-0)
+fi
 # SentencePiece may link a distro-specific protobuf-lite ABI. Bundle it only if actually linked.
 if awk '$1 ~ /^libprotobuf-lite\.so/ && $2 == "=>" { found=1 } END { exit !found }' <<<"$deps"; then
   stems+=(libprotobuf-lite)
