@@ -121,6 +121,7 @@ int main(int argc,char** argv){
         update("uft-nmt-output-v1\n");
         std::vector<double> latency;
         std::size_t failed=0,flagged=0,incomplete=0,nmt_selected=0,llm_selected=0;
+        std::size_t number_flags=0,acronym_flags=0,placeholder_flags=0,line_flags=0;
         for(std::size_t i=0;i<source.size();++i){
             r.text=source[i];
             const auto start=std::chrono::steady_clock::now();
@@ -130,6 +131,10 @@ int main(int argc,char** argv){
             if(digest){update("S"+std::to_string(out.text.size())+":");update(out.text);}
             primary.add(out.text,refs[i]);
             const auto structural=quality::compare(r.text,out.text,r.source,r.target);
+            if(!structural.numbers)++number_flags;
+            if(!structural.acronyms)++acronym_flags;
+            if(!structural.placeholders)++placeholder_flags;
+            if(!structural.line_breaks)++line_flags;
             if(!structural.numbers||!structural.acronyms||!structural.placeholders||!structural.line_breaks)++flagged;
             if(out.primary_engine=="NMT")++nmt_selected;
             if(out.primary_engine=="LLM")++llm_selected;
@@ -156,6 +161,8 @@ int main(int argc,char** argv){
                  <<"\nthreads="<<r.resources.cpu_threads<<"\nquant="<<r.resources.llm_quant
                  <<"\ngpu_layers_requested="<<r.resources.gpu_layers<<"\nrows="<<source.size()
                  <<"\nfailed="<<failed<<"\nincomplete_hybrid="<<incomplete<<"\nstructural_flags="<<flagged
+                 <<"\nnumber_flags="<<number_flags<<"\nacronym_flags="<<acronym_flags
+                 <<"\nplaceholder_flags="<<placeholder_flags<<"\nline_break_flags="<<line_flags
                  <<"\nnmt_selected="<<nmt_selected<<"\nllm_selected="<<llm_selected
                  <<"\nfirst_request_ms="<<first<<"\nmedian_request_ms="<<median<<"\ntotal_request_ms="<<total_ms<<'\n';
         if(!warm.empty())std::cout<<"warm_median_request_ms="<<(warm.size()%2?warm[warm.size()/2]:(warm[warm.size()/2-1]+warm[warm.size()/2])*0.5)<<'\n';

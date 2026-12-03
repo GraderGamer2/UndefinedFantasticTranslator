@@ -114,4 +114,25 @@ A = a8ec76cc87702920c9038c7aad46a826d6ed7a4cc1c6cc9963ff6e13f604e8e3; B = ab920b
 
 `uft_nmt_long_smoke --accept-model-terms /path/to/verified/nllb-package` uses five project-authored passages joined into one line, verifies actual SentencePiece count exceeds 510, checks every planned chunk fits, independently translates each chunk and compares exact assembled output with the document path (including a CRLF boundary, surrounding spaces/tabs and a trailing short line). It requires the context-loss warning, monotonic completion progress and no partial result when cancelled. This tests assembly and lifecycle, not whether the model preserves all meaning. A model that fails to terminate within its decoding budget is reported as a failure, not silently truncated. Opt-in [long-nmt] CI is diagnostic/nonblocking until real-model behavior is established.
 
-The same five smoke rows now have project-authored Japanese, German, Bokmal, Nynorsk and Arabic references as well as Indonesian. `bash scripts/check-multilingual.sh build/uft_benchmark` evaluates 12 separate directions with English and reports coverage, structural flags and chrF2 per direction. No additional model downloads; explicit [multilingual-eval] CI opt-in. References are illustrative, unreviewed single translations; script failure is visible even though the diagnostic step is nonblocking. Do not average scores across directions or infer broad quality from these tiny fixtures. Actual model execution pending. Shell syntax and mocked success/failure execution for all 12 directions passed locally; exact script Git blob matched.
+The same five smoke rows now have project-authored Japanese, German, Bokmal, Nynorsk and Arabic references as well as Indonesian. `bash scripts/check-multilingual.sh build/uft_benchmark` evaluates 12 separate directions with English and reports coverage, structural flags and chrF2 per direction. No additional model downloads; explicit [multilingual-eval] CI opt-in. References are illustrative, unreviewed single translations; script failure is visible even though the diagnostic step is nonblocking. Do not average scores across directions or infer broad quality from these tiny fixtures. Build #28 passed the long-document and all 12 multilingual direction diagnostics. Shell syntax and mocked success/failure execution for all 12 directions passed locally; exact script Git blob matched.
+
+### Build #28 real-model results
+
+Run https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47051648074 ; 816 source tokens, two chunks, 1544 output bytes, exact independent-segment assembly and cancellation passed. All five rows completed in every direction. The NLLB en→id five-row smoke returned 83.613, the previously observed ISA-sensitive score; exact backend attribution for this run is not measured.
+
+| Direction | chrF2 | Flagged rows |
+|---|---:|---:|
+| en→id | 83.613 | 0 |
+| id→en | 84.411 | 1 |
+| en→ja | 65.994 | 0 |
+| ja→en | 83.807 | 1 |
+| en→de | 81.960 | 0 |
+| de→en | 83.807 | 1 |
+| en→nb | 95.566 | 1 |
+| nb→en | 79.855 | 0 |
+| en→nn | 57.755 | 1 |
+| nn→en | 73.606 | 0 |
+| en→ar | 53.049 | 1 |
+| ar→en | 73.832 | 1 |
+
+60/60 requests completed, seven flagged rows. Small single-reference fixtures are not a comparative language-quality ranking. The benchmark additionally reports number_flags, acronym_flags, placeholder_flags and line_break_flags separately from the number of flagged rows. Multiple categories can apply to one row. Expanded placeholder recognition changes the structural-check policy; compare old and new flag totals cautiously. No raw hypotheses, source or reference text emitted.

@@ -381,7 +381,8 @@ void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
         }
         int last=-1;
         const uft::Progress report=[&](double f){
-            const int percent=static_cast<int>(100*f);
+            if(!std::isfinite(f))return;
+            const int percent=static_cast<int>(100*std::clamp(f,0.0,1.0));
             if(percent<=last)return;
             last=percent;
             auto* msg=new ModelProgress(state->window,id,percent);
@@ -460,6 +461,32 @@ void refresh_catalog(Ui& u){
         gtk_check_button_set_active(u.remove_confirm,FALSE);
     }
     model_coverage(u);
+}
+void use_selected_model(GtkButton*,gpointer data){
+    auto& u=*static_cast<Ui*>(data);
+    if(u.busy||u.chooser_open)return;
+    const auto index=selected_model(u);
+    const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
+    if(!uft::catalog::valid(index)||from>=language_count||to>=language_count-1||
+       !uft::catalog::supports_pair(index,language_codes[from],language_codes[to+1])){
+        gtk_label_set_text(u.model_status,"Select a registered model compatible with the current languages.");return;
+    }
+    if(uft::catalog::directory_model(index)){
+#ifdef UFT_HAVE_NMT
+        gtk_drop_down_set_selected(u.nmt_choice,index==0?0:1);
+        gtk_drop_down_set_selected(u.mode,0);
+#else
+        gtk_label_set_text(u.model_status,"NMT backend is not compiled in this build.");return;
+#endif
+    }else{
+#ifdef UFT_HAVE_LLM
+        gtk_drop_down_set_selected(u.quant,static_cast<guint>(index-1));
+        gtk_drop_down_set_selected(u.mode,1);
+#else
+        gtk_label_set_text(u.model_status,"LLM backend is not compiled in this build.");return;
+#endif
+    }
+    gtk_label_set_text(u.model_status,"Selected for translation. Install or verify the model separately; no download or inference started.");
 }
 void choose_local(GtkButton*,gpointer data) {
     auto& u=*static_cast<Ui*>(data);
@@ -585,7 +612,20 @@ void activate(GtkApplication* app, gpointer data) {
     auto* window = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(window), "UndefinedFantasticTranslation");
     gtk_window_set_default_size(GTK_WINDOW(window), 1100, 650);
-    auto* u = new Ui(*static_cast<const std::filesystem::path*>(data));
+    Ui* u=nullptr;
+    try{u=new Ui(*static_cast<const std::filesystem::path*>(data));}
+    catch(...){
+        // Storage has already been validated and caches redirected.
+        auto* error=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
+        gtk_widget_set_margin_top(error,24);gtk_widget_set_margin_bottom(error,24);
+        gtk_widget_set_margin_start(error,24);gtk_widget_set_margin_end(error,24);
+        auto* message=gtk_label_new("Unable to initialize the translation interface or worker. Close this window and check available system resources.");
+        gtk_label_set_wrap(GTK_LABEL(message),TRUE);
+        gtk_box_append(GTK_BOX(error),message);
+        gtk_window_set_child(GTK_WINDOW(window),error);
+        gtk_window_present(GTK_WINDOW(window));
+        return;
+    }
     u->window = GTK_WINDOW(window);
     g_signal_connect(window, "close-request", G_CALLBACK(close_request), u);
     g_object_set_data_full(G_OBJECT(window), "uft-ui", u, [](gpointer p) { delete static_cast<Ui*>(p); });
@@ -598,6 +638,7 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_append(GTK_BOX(layout), title);
     auto* controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     auto* controls_group = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    auto* resource_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     u->controls = controls_group;
     gtk_box_append(GTK_BOX(layout), controls_group);
     gtk_box_append(GTK_BOX(controls_group), controls);
@@ -613,16 +654,17 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_append(GTK_BOX(controls), gtk_label_new("Mode"));
     u->mode = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(modes));
     gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->mode));
-    gtk_box_append(GTK_BOX(controls), gtk_label_new("CPU threads"));
+    gtk_box_append(GTK_BOX(controls_group),resource_row);
+    gtk_box_append(GTK_BOX(resource_row), gtk_label_new("CPU threads"));
     u->cpu_threads = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(1, 16, 1));
     gtk_spin_button_set_value(u->cpu_threads, 8);
     gtk_spin_button_set_numeric(u->cpu_threads, TRUE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(u->cpu_threads), "Number of CPU inference threads (changes take effect on the next translation).");
-    gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->cpu_threads));
+    gtk_box_append(GTK_BOX(resource_row), GTK_WIDGET(u->cpu_threads));
     u->retain_model = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Keep model loaded"));
     gtk_check_button_set_active(u->retain_model, TRUE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(u->retain_model), "Uncheck to unload the model when the next translation finishes, reducing idle memory usage.");
-    gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->retain_model));
+    gtk_box_append(GTK_BOX(resource_row), GTK_WIDGET(u->retain_model));
 #ifdef UFT_HAVE_NMT
     auto* nmt_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
     gtk_box_append(GTK_BOX(controls_group),nmt_row);
@@ -696,10 +738,13 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_append(GTK_BOX(models_box),model_actions);
     button(model_actions,"Download / resume",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::download);}),u);
     button(model_actions,"Import local model",G_CALLBACK(choose_local),u);
+    button(model_actions,"Use selected model",G_CALLBACK(use_selected_model),u);
     button(model_actions,"Verify installed",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::inspect);}),u);
     u->remove_confirm=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Confirm removal"));
-    gtk_box_append(GTK_BOX(model_actions),GTK_WIDGET(u->remove_confirm));
-    button(model_actions,"Remove",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::remove);}),u);
+    auto* removal_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(models_box),removal_row);
+    gtk_box_append(GTK_BOX(removal_row),GTK_WIDGET(u->remove_confirm));
+    button(removal_row,"Remove",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::remove);}),u);
     g_signal_connect(u->model_choice,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
         auto* s=static_cast<Ui*>(p);
         if(s->rebuilding_catalog)return;

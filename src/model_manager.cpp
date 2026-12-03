@@ -500,26 +500,45 @@ Result ModelManager::remove(size_t index,std::stop_token stop) const {
         if(!catalog::valid(index))return fail("Invalid model selection.");
         verify_root(root_); Lock lock(root_);
         const auto dest=catalog::installed(root_,index);
+        const auto partial=dest.parent_path()/(catalog::directory_model(index)?
+            (index==0?".uft-nllb-partial":".uft-marian-partial"):
+            ("."+std::string(hymt::models[index-1].filename)+".partial"));
         const auto assets=catalog::directory_assets(index);
-        const auto remove_known_dir=[&](const fs::path& dir){
+        // Validate both entries before deleting anything. Never recursively
+        // delete or follow symlinks. Same-user concurrent replacement is
+        // outside this storage trust boundary.
+        const auto validate_dir=[&](const fs::path& dir){
             if(!exists_entry(dir))return;
             private_dir(dir);
             for(const auto& item:fs::directory_iterator(dir)){
-                if(std::none_of(assets.begin(),assets.end(),[&](const auto& a){return item.path().filename()==a.name;}) ||
-                   !fs::is_regular_file(item.symlink_status()))throw std::runtime_error("Unexpected entry; refusing recursive deletion.");
+                check(stop);
+                if(std::none_of(assets.begin(),assets.end(),[&](const auto& a){return item.path().filename()==a.name;})||
+                   !fs::is_regular_file(item.symlink_status()))
+                    throw std::runtime_error("Unexpected model entry; nothing removed.");
             }
-            for(const auto& a:assets)fs::remove(dir/a.name);
-            fs::remove(dir);
         };
-        const auto remove_file=[](const fs::path& p){
-            if(!exists_entry(p))return;
-            if(!fs::is_regular_file(fs::symlink_status(p)))throw std::runtime_error("Unsafe model entry; refusing deletion.");
-            fs::remove(p);
+        const auto validate_file=[](const fs::path& p){
+            if(exists_entry(p)&&!fs::is_regular_file(fs::symlink_status(p)))
+                throw std::runtime_error("Unsafe model entry; nothing removed.");
         };
+        if(catalog::directory_model(index)){validate_dir(dest);validate_dir(partial);}
+        else{validate_file(dest);validate_file(partial);}
+        auto success=ok("Selected model and its partial download removed.");
+        auto uncertain=fail("Removal may be incomplete; verify the selected model and retry removal.");
         check(stop);
-        if(catalog::directory_model(index)){remove_known_dir(dest);remove_known_dir(dest.parent_path()/(index==0?".uft-nllb-partial":".uft-marian-partial"));}
-        else{remove_file(dest);remove_file(dest.parent_path()/("."+std::string(hymt::models[index-1].filename)+".partial"));}
-        return ok("Selected model and its partial download removed.");
+        // Once deletion begins, do not return cancellation for a partially
+        // committed filesystem change. Preflight reduces avoidable partial
+        // deletion, but individual unlink operations are not transactional.
+        try{
+            for(const auto& path:{dest,partial}){
+                if(!exists_entry(path))continue;
+                if(catalog::directory_model(index)){
+                    for(const auto& a:assets)fs::remove(path/a.name);
+                }
+                fs::remove(path);
+            }
+        }catch(...){return uncertain;}
+        return success;
     });
 }
 }

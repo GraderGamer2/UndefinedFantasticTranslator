@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03 — Batched verification, model lifecycle and desktop improvements (unreleased)
+
+- Build #28 passed all 19 native tests and real-model long-document assembly/cancellation (816 source tokens, two chunks, 1544 output bytes), plus 60/60 requests across 12 multilingual directions (seven structural flags). Artifact 15693397930 (21,823,943 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47051648074 . Separate illustrative scores recorded in benchmarks/README.md; no comprehensive language-quality ranking.
+- Expand literal placeholder recognition with conservative printf width/precision/length and numbered arguments, simple numbered brace fields and format suffixes. Unnumbered printf order remains significant; exact named/numbered multiset comparison. Unsupported complex syntax and ambiguous text remain limitations. All 22 standalone assertions passed locally with GCC 14.2/C++23/O3/Zen 3/LTO and matching staged source/test hashes.
+- Hybrid promotion may not introduce newly missing glossary entries even if it repairs placeholders; compute both glossary warning sets once, reuse for display. No semantic-ranking claim, new inference, or decoding change.
+- Prevalidate both installed and partial model entries before any removal, preserve existing package when partial is unsafe, distinguish incomplete post-commit deletion from cancellation. Multi-file deletion is not atomic; same-user races outside trust boundary. Added regressions for GGUF and NMT staging.
+- Benchmark counts each structural warning category separately; no private text in reports. Add direct registered model-to-engine selection, smaller resource/removal rows, finite bounded model progress and in-window initialization error for Ui construction failures after cache redirection. No automatic model installation or inference; integrated and Wayland tests pending.
+
+
 ## 2026-12-03 — Long-document and multilingual runtime diagnostics (unreleased)
 
 - Build #27 passed all 19 native regression tests, live exact-repository search, original NLLB smoke (5/5, chrF2 86.501, zero structural flags), extended en→id (12/12, chrF2 75.923, one structural flag), packaging. Artifact 15693271809 (21,825,473 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47050897917 . Live multi-page search remains unverified; corpus scores are not comparable.

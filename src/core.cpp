@@ -71,11 +71,17 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
         return out;
     }
     const auto qa=quality::compare(request.text,a.text,request.source,request.target),qb=quality::compare(request.text,b.text,request.source,request.target);
+    // A placeholder improvement must not discard a term that the baseline preserved.
+    const auto terms_a=quality::glossary_warnings(request.text,a.text,request.glossary);
+    const auto terms_b=quality::glossary_warnings(request.text,b.text,request.glossary);
+    const bool terminology_no_regression=std::all_of(terms_b.begin(),terms_b.end(),[&](const auto& w){
+        return std::find(terms_a.begin(),terms_a.end(),w)!=terms_a.end();
+    });
     // Only promote a placeholder-preserving candidate if no other detected
     // structural property regresses. This is not semantic ranking.
     const bool prefer_llm=!qa.placeholders && qb.placeholders &&
         (!qa.numbers||qb.numbers)&&(!qa.acronyms||qb.acronyms)&&
-        (!qa.line_breaks||qb.line_breaks)&&qb.valid_unicode;
+        (!qa.line_breaks||qb.line_breaks)&&qb.valid_unicode&&terminology_no_regression;
     auto& primary=prefer_llm?b:a;
     auto& alternative=prefer_llm?a:b;
     Result out=std::move(primary);
@@ -85,8 +91,8 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
     for(const auto& w:(prefer_llm?qb:qa).warnings())out.warnings.emplace_back(out.primary_engine+": "+w);
     for(const auto& w:alternative.warnings)out.warnings.emplace_back(out.alternative_engine+": "+w);
     for(const auto& w:(prefer_llm?qa:qb).warnings())out.warnings.emplace_back(out.alternative_engine+": "+w);
-    for(const auto& w:quality::glossary_warnings(request.text,out.text,request.glossary))out.warnings.emplace_back(out.primary_engine+": "+w);
-    for(const auto& w:quality::glossary_warnings(request.text,out.alternative,request.glossary))out.warnings.emplace_back(out.alternative_engine+": "+w);
+    for(const auto& w:(prefer_llm?terms_b:terms_a))out.warnings.emplace_back(out.primary_engine+": "+w);
+    for(const auto& w:(prefer_llm?terms_a:terms_b))out.warnings.emplace_back(out.alternative_engine+": "+w);
     if(prefer_llm)out.warnings.emplace_back("LLM displayed because it preserved the detected literal placeholders; meaning is not verified.");
     else out.warnings.emplace_back("NMT baseline displayed; no calibrated semantic ranking is available.");
     if(out.text==out.alternative)out.warnings.emplace_back("Candidates match exactly; agreement is not proof of accuracy.");

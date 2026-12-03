@@ -4,6 +4,9 @@ using namespace uft::quality;
 int main(){
     const auto check=[](bool ok){if(!ok)throw std::runtime_error("Unicode quality regression");};
     check(compare("123","１２３").numbers);
+    check(compare("%2$s {0} %1$d","{0} %1$d %2$s").placeholders);
+    check(!compare("Amount: %.2f","Jumlah: %.3f").placeholders);
+    check(!compare("{price:.2f}","{price:.3f}").placeholders);
     check(compare("1,234.50","1.234,50","en","id").numbers);
     check(compare("1,234.50","1\u202f234,50","en","fr").numbers);
     check(compare("1,234.50","١٬٢٣٤٫٥٠","en","ar").numbers);

@@ -47,6 +47,12 @@ int main(){
         a=c.translate(r);unsigned glossary_count=0;
         for(const auto& warning:a.warnings)if(warning.find("Glossary entry 1")!=std::string::npos)++glossary_count;
         require(glossary_count==2&&a.primary_engine=="LLM");
+        r.text="device {name} 23";r.glossary={{"device","perangkat"}};
+        n.answer="perangkat 23";l.answer="alat {name} 23";
+        a=c.translate(r);require(a.primary_engine=="NMT");
+        l.answer="perangkat {name} 23";
+        a=c.translate(r);require(a.primary_engine=="LLM");
+        r.text="NASA {name} 23";n.answer="NASA 23";
         r.glossary.clear();
         l.answer="NASA {name} 24";
         a=c.translate(r);require(a.primary_engine=="NMT"&&a.alternative==l.answer);

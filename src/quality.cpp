@@ -1,5 +1,6 @@
 #include "quality.hpp"
 #include "numeric_format.hpp"
+#include "placeholder_check.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <glib.h>
@@ -37,10 +38,6 @@ std::size_t occurrences(std::string_view text,std::string_view phrase) {
     return count;
 }
 using Tokens = std::vector<std::string_view>;
-constexpr bool digit(char c) { return c >= '0' && c <= '9'; }
-constexpr bool upper(char c) { return c >= 'A' && c <= 'Z'; }
-constexpr bool alpha(char c) { return upper(c) || (c >= 'a' && c <= 'z'); }
-constexpr bool ident(char c) { return alpha(c) || digit(c) || c == '_'; }
 std::vector<std::string> numbers(std::string_view s) {
     std::vector<std::string> out;
     std::string run;
@@ -164,38 +161,6 @@ Tokens acronyms(std::string_view s) {
     std::sort(out.begin(),out.end());
     return out;
 }
-struct Placeholders {
-    Tokens named, positional;
-    bool operator==(const Placeholders&) const = default;
-};
-Placeholders placeholders(std::string_view s) {
-    Placeholders out;
-    for(std::size_t i=0;i<s.size();) {
-        const auto start=i;
-        // Limited template grammar: simple named braces and common printf tokens.
-        if(s[i]=='%' && i+1<s.size()) {
-            if(s[i+1]=='%') {i+=2;continue;}
-            if(std::string_view("sdifux").find(s[i+1])!=std::string_view::npos) {
-                out.positional.push_back(s.substr(i,2));i+=2;continue;
-            }
-        }
-        std::size_t p=i;
-        if(s[p]=='$' && p+1<s.size() && s[p+1]=='{') ++p;
-        if(s[p]!='{') {++i;continue;}
-        const bool doubled=p==i && p+1<s.size() && s[p+1]=='{';
-        p+=doubled?2:1;
-        if(p>=s.size() || !(alpha(s[p])||s[p]=='_')) {++i;continue;}
-        ++p;
-        while(p<s.size() && ident(s[p])) ++p;
-        if(p<s.size() && s[p]=='}' && (!doubled || (p+1<s.size() && s[p+1]=='}'))) {
-            i=p+(doubled?2:1);
-            out.named.push_back(s.substr(start,i-start));
-        } else ++i;
-    }
-    // Named placeholders may move with grammar; unnumbered printf arguments must not reorder.
-    std::sort(out.named.begin(),out.named.end());
-    return out;
-}
 std::size_t breaks(std::string_view s) {
     std::size_t n=0;
     for(std::size_t i=0;i<s.size();) {
@@ -212,7 +177,7 @@ Evidence compare(std::string_view src,std::string_view candidate,std::string_vie
     const auto a=nfc(src),b=nfc(candidate);
     const bool localized=numeric::known(source_lang)&&numeric::known(target_lang);
     const bool equal_numbers=localized?localized_numbers(src,source_lang)==localized_numbers(candidate,target_lang):numbers(src)==numbers(candidate);
-    return {placeholders(src)==placeholders(candidate),equal_numbers,
+    return {placeholder_check::extract(src)==placeholder_check::extract(candidate),equal_numbers,
             acronyms(a)==acronyms(b),breaks(src)==breaks(candidate),true};
 }
 std::vector<std::string> Evidence::warnings() const {
