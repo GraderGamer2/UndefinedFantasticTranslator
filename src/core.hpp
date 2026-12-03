@@ -34,6 +34,8 @@ class Controller {
 public:
     explicit Controller(Engine* nmt = nullptr, Engine* llm = nullptr) : nmt_(nmt), llm_(llm) {}
     Result translate(const Request&, std::stop_token = {}, const Progress& = {}) const;
+    // Call only from the serialized worker (or when no worker owns the engines).
+    void release_models() const noexcept;
 };
 // One job at a time. The controller and engines must outlive the worker.
 // Completion runs on the worker thread; UI callers must marshal to their event loop.

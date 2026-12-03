@@ -55,6 +55,7 @@ struct Ui {
     GtkWidget* controls{};
     GtkWidget* source_view{};
     GtkWidget* clear_button{};
+    GtkWidget* release_button{};
     GtkSpinButton* cpu_threads{};
     GtkCheckButton* retain_model{};
     GtkWidget* model_controls{};
@@ -104,6 +105,7 @@ void busy_state(Ui& u, bool busy) {
     gtk_widget_set_sensitive(u.cancel_button, busy);
     gtk_widget_set_sensitive(u.controls, !busy);
     gtk_widget_set_sensitive(u.clear_button, !busy);
+    gtk_widget_set_sensitive(u.release_button, !busy);
     gtk_widget_set_sensitive(u.source_view, !busy);
     if (u.model_controls) gtk_widget_set_sensitive(u.model_controls, !busy);
 }
@@ -118,6 +120,7 @@ struct Delivery {
     GWeakRef window;
     uft::Result result;
     bool model = false;
+    bool release = false;
     explicit Delivery(GtkWindow* w) { g_weak_ref_init(&window, G_OBJECT(w)); }
     ~Delivery() { g_weak_ref_clear(&window); }
 };
@@ -129,6 +132,10 @@ gboolean deliver(gpointer data) {
     if (u) {
         busy_state(*u, false);
         if (u->closing) gtk_window_destroy(GTK_WINDOW(window));
+        else if (d.release) {
+            gtk_label_set_text(u->status,d.result.cancelled ? "Release cancelled; model residency may have changed." :
+                !d.result.error.empty() ? d.result.error.c_str() : "Resident model weights released. Next translation loads the model again.");
+        }
         else if (d.model) {
             gtk_label_set_text(u->model_status, d.result.cancelled ? "Cancelled." :
                 !d.result.error.empty() ? d.result.error.c_str() : d.result.text.c_str());
@@ -179,6 +186,28 @@ std::string read(GtkTextBuffer* buffer) {
     g_free(value);
     return result;
 }
+void release_models(GtkButton*,gpointer data) {
+    auto& u=*static_cast<Ui*>(data);
+    if(u.busy||u.chooser_open)return;
+    auto delivery=std::make_shared<Delivery>(u.window);
+    delivery->release=true;
+    auto* controller=&u.controller;
+    if(!u.worker.submit_operation([controller](std::stop_token stop){
+        uft::Result result;
+        if(stop.stop_requested()){result.cancelled=true;return result;}
+        controller->release_models();
+        return result;
+    },[delivery](uft::Result result){
+        delivery->result=std::move(result);
+        auto* handle=new std::shared_ptr<Delivery>(delivery);
+        g_idle_add_full(G_PRIORITY_DEFAULT,[](gpointer p)->gboolean{
+            return deliver(static_cast<std::shared_ptr<Delivery>*>(p)->get());
+        },handle,[](gpointer p){delete static_cast<std::shared_ptr<Delivery>*>(p);});
+    }))return;
+    u.cancel_requested=false;u.model_operation=false;++u.operation_id;
+    busy_state(u,true);
+    gtk_label_set_text(u.status,"Releasing resident model weights...");
+}
 void save_preferences(GtkButton*, gpointer data) {
     auto& u=*static_cast<Ui*>(data);
     if(u.busy||u.chooser_open)return;
@@ -219,7 +248,7 @@ void translate(GtkButton*, gpointer data) {
         request.resources.gpu_layers = gtk_spin_button_get_value_as_int(u.gpu_layers);
     }
 #endif
-    if (u.busy) return;
+    if (u.busy || u.chooser_open) return;
     u.cancel_requested = false;
     u.model_operation = false;
     ++u.operation_id;
@@ -270,8 +299,7 @@ void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
         if(action==ModelAction::search)return state->manager.search(query,stop);
         if(action==ModelAction::inspect)return state->manager.inspect(index,stop);
         if(action==ModelAction::remove){
-            if(state->engine)state->engine->unload();
-            if(state->llm)state->llm->unload();
+            state->controller.release_models();
             return state->manager.remove(index,stop);
         }
         int last=-1;
@@ -563,6 +591,8 @@ void activate(GtkApplication* app, gpointer data) {
     u->clear_button = button(actions, "Clear", G_CALLBACK(clear), u);
     button(actions, "Copy translation", G_CALLBACK(copy), u);
     button(actions,"Save preferences",G_CALLBACK(save_preferences),u);
+    u->release_button=button(actions,"Release models",G_CALLBACK(release_models),u);
+    gtk_widget_set_tooltip_text(u->release_button,"Unload resident model weights now without clearing translation text.");
     u->alternative_copy=button(actions,"Copy alternative",G_CALLBACK(copy_alternative),u);
     gtk_widget_set_sensitive(u->alternative_copy,FALSE);
     gtk_box_append(GTK_BOX(layout), actions);

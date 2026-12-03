@@ -111,6 +111,10 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
         return result;
     } catch (...) { return stop.stop_requested() ? cancelled() : failure("Translation engine failed."); }
 }
+void Controller::release_models() const noexcept {
+    if(nmt_)nmt_->unload();
+    if(llm_ && llm_!=nmt_)llm_->unload();
+}
 Worker::Worker(const Controller& c) : controller_(c), thread_([this](std::stop_token s) { run(s); }) {}
 Worker::~Worker() { cancel(); thread_.request_stop(); cv_.notify_all(); thread_.join(); }
 bool Worker::submit(Request r, Completion complete) {
@@ -140,7 +144,7 @@ void Worker::run(std::stop_token stop) {
         pending_.reset();
         lock.unlock();
         Result result;
-        try { result = job.operation(job.stop); }
+        try { result = job.stop.stop_requested() ? cancelled() : job.operation(job.stop); }
         catch (...) { result = failure("Operation failed."); }
         lock.lock();
         if (job.stop.stop_requested()) result = cancelled();

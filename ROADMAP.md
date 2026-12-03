@@ -12,7 +12,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Verify full GUI compilation, Wayland launch, CJK/RTL/IME/clipboard, filesystem writes, and idle wakeups on Debian 13.
 - [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
 - [ ] Wire granular progress reporting and test lifecycle on Wayland.
-- [x] Explicit private preferences save/load, validated format, atomic replacement, safe defaults; standalone settings tests passed and exact source hashes verified, integrated verification pending.
+- [x] Explicit private preferences save/load, validated format, atomic replacement, safe defaults; standalone settings tests passed and exact source hashes verified, build #9 passed integrated tests.
 - [ ] Improve startup error handling and GUI usability; GPU offload remains session-only.
 - [x] Session-local CPU threads and model retention controls compiled in build #4; target UI behavior pending. Added LLM quant and offload controls, build #6 compiled; target UI behavior pending.
 
@@ -33,8 +33,8 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 ## Phase 4 — Model management
 - [x] Native preview search with exact repository allowlist, pinned catalog, approximate sizes and license information; live test pending.
 - [x] Native resumable/cancellable HTTPS download, private staging, bounded writes, SHA-256, no-replace publish, installed verification and confirmed deletion; build #6 compiled and passed offline regressions; live verification pending.
-- [x] Native local GGUF picker and cancellable streaming verified import; offline negative tests added, CI and real import pending.
-- [x] Model-specific language coverage and selected-pair compatibility indicators in source.
+- [x] Native local GGUF picker and cancellable streaming verified import; build #9 passed offline regression tests; valid-file import and native dialog behavior pending.
+- [x] Model-specific language coverage and selected-pair compatibility indicators compiled in build #9.
 - [ ] Full language filtering, paginated search, network/resume regression and on-device UX tests.
 - [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
@@ -53,13 +53,15 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Run and compare measured NMT, LLM and hybrid on real aligned references and target hardware. No fabricated confidence scores or benchmarks. Build #8 illustrative NLLB en→id smoke: 5/5 rows, chrF2 83.613, zero structural flags, median 338.386 ms, peak RSS 740408 KiB on CI with 2 threads.
 
 ## Phase 7 — Performance and privacy
+- [x] Explicit worker-side model release, bounded request-local NMT duplicate reuse and output bound; CI pending.
+- [x] Add headless worker idle CPU guard and retained-NMT idle process CPU diagnostic; local headless guard and hybrid regressions passed; CI pending.
 - [ ] Measure CPU/GPU use, bandwidth, memory pressure, model retention, cancellation and true idle on Ryzen 7735HS/Radeon 680M.
 - [ ] Profile CPU/Vulkan inference, quantized kernels, allocations, cache, synchronization, compiler PGO and LTO.
 - [ ] Audit all dependency logging, telemetry, filesystem writes and network activity. No continuous inference, polling or timers.
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes).
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes); build #9 passed, artifact 15679684133 (20,533,593 compressed bytes).
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
 - [ ] Build #5 dual-engine packaging verified; complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.

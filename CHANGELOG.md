@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Request-local reuse and idle resource controls (unreleased)
+
+- Verified build #9 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47023786787): native local import and preferences compiled, all CI regressions and real NLLB smoke/benchmark passed, AppImage packaged. Artifact 15679684133 (20,533,593 compressed bytes); actual GTK file picker and valid GGUF import unverified.
+- NMT keeps a bounded request-local map of identical independent line bodies, up to 64 entries and 256 KiB decoded bytes. Preserve original whitespace and separators; no history or cross-request cache. Keep beam size 4, explicitly sampling_topk=1 (pinned CT2 header default), no quantization or numerical changes. Reserve output capacity; reject output above 2 MiB without partial results. Check input length before UTF-8 validation.
+- Added explicit Release models control, serialized through the worker, leaving displayed translations and disk assets intact. Centralized model unload; skip already-cancelled queued operations. No periodic unload timer.
+- Added headless idle CPU guard (500 ms observation; broad 100 ms CPU limit for busy-loop regression only), retained-NMT idle process diagnostic, repeated-line/whitespace real-model regression, and controller release regression. Local GCC 14.2 C++23/O3/Zen 3/LTO idle and hybrid regressions passed; six exact source/header/test hashes verified. Three headless observations: 430, 50 and 46 microseconds process CPU over approximately 500 ms each. No target GUI/backend/GPU inference or power measurement. Integrated CI verification pending; no claim of device power savings or real speedup until measured.
+
 ## 2026-12-03 — Local import and explicit preferences (unreleased)
 
 - Build #8 succeeded: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47022791491 . Artifact 15680552712 (20,531,842 compressed bytes). NLLB five-row illustrative en→id smoke benchmark: chrF2 83.613, 5/5 rows, zero structural flags, first request 3295.953 ms, median 338.386 ms, total 4609.661 ms, peak RSS 740408 KiB, two CPU threads on CI. Not representative model quality or target hardware performance.

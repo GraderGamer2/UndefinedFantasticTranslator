@@ -63,6 +63,10 @@ int main() {
         r.mode = Mode::nmt;
         check(dual.translate(r).error.empty() && nmt.resident && !llm.resident);
         check(nmt.calls == 2 && llm.calls == 1);
+        dual.release_models();
+        check(!nmt.resident && !llm.resident);
+        dual.release_models();
+        empty.release_models();
         TestEngine engine; Controller c(&engine);
         std::promise<Result> done; auto result = done.get_future(); auto entered = engine.entered.get_future();
         Worker w(c);

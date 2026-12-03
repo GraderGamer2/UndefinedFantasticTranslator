@@ -74,3 +74,7 @@ Select a registered HY-MT quantization, affirm the model terms, and click **Impo
 **Save preferences** writes only language selectors, translation mode, CPU thread count, quantization and retention to `Config/preferences-v1` inside the private application root. No source text, translations, search terms, or license confirmations are saved. GPU offload resets to CPU every startup pending stability tests. Invalid settings fall back to defaults; saving is explicit, with no timers or recurring writes.
 
 The model selector shows the adapter's supported language coverage and whether the currently selected pair is compatible. This is local metadata, not a live remote availability claim. An abnormal process termination can leave an uninstalled private `.uft-import.*` temporary file; do not delete one while the app is active.
+
+## Idle and memory controls
+
+**Release models** unloads both resident engines on the worker immediately when no other operation is active, without deleting files or clearing displayed text. The next translation loads its model again. NMT reuses exact repeated line bodies only within a single request (maximum 64 entries and 256 KiB decoded text, no saved translation memory); preserves line whitespace and uses the same beam size and deterministic sampling settings. NMT output is bounded to 2 MiB per request; oversized results fail rather than truncate. Development tests measure idle process CPU time, including an optional retained-NMT diagnostic. These do not measure GPU power or actual GNOME idle behavior.
