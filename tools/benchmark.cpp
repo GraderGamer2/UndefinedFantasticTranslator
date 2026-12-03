@@ -2,6 +2,7 @@
 #include "instance_lock.hpp"
 #include <glib.h>
 #include "evaluation.hpp"
+#include "bleu.hpp"
 #include "evaluation_input.hpp"
 #include "model_catalog.hpp"
 #include "quality.hpp"
@@ -77,11 +78,23 @@ int llm_lifecycle(Controller& controller,Request r){
     std::cout<<"llm_lifecycle_post_cancel_and_reload=passed\nllm_lifecycle=passed\n";
     return 0;
 }
-void print_score(const char* name,const Chrf& score,std::size_t total){
+struct Scores {
+    Chrf chrf;
+    std::optional<evaluation::Bleu> bleu;
+    explicit Scores(bool enabled){if(enabled)bleu.emplace();}
+    void add(std::string_view h,std::string_view r){chrf.add(h,r);if(bleu)bleu->add(h,r);}
+};
+void print_score(const char* name,const Scores& metrics,std::size_t total){
+    const auto& score=metrics.chrf;
     std::cout<<name<<"_rows="<<score.segments()<<'/'<<total<<'\n';
     if(score.segments()==total)std::cout<<name<<"_chrf2="<<score.score()<<'\n';
     else if(score.segments())std::cout<<name<<"_partial_chrf2_not_comparable="<<score.score()<<'\n';
     else std::cout<<name<<"_chrf2=NA\n";
+    if(metrics.bleu){
+        if(score.segments()==total)std::cout<<name<<"_bleu_13a="<<metrics.bleu->score()<<'\n';
+        else if(score.segments())std::cout<<name<<"_partial_bleu_13a_not_comparable="<<metrics.bleu->score()<<'\n';
+        else std::cout<<name<<"_bleu_13a=NA\n";
+    }else std::cout<<name<<"_bleu_13a=NA_unsupported_target_tokenization\n";
 }
 }
 int main(int argc,char** argv){
@@ -134,7 +147,10 @@ int main(int argc,char** argv){
             throw std::runtime_error("Selected engine(s) do not support this language pair.");
         Controller controller(nmt.get(),llm.get());
         if(lifecycle)return llm_lifecycle(controller,r);
-        Chrf primary,nmt_paired,llm_paired,roundtrip_metric;
+        const bool bleu_target=evaluation::bleu_13a_language(r.target);
+        Scores primary(bleu_target),nmt_paired(bleu_target),llm_paired(bleu_target),
+            roundtrip_metric(evaluation::bleu_13a_language(r.source));
+        std::cout<<"metric_bleu=uft-bleu-v1|tok:13a|case:mixed|smooth:exp|eff:no|refs:1\n";
         std::size_t reverse_failed=0,reverse_exact=0;
         double reverse_ms=0;
         // Optional corpus fingerprint, intended only for non-sensitive

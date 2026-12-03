@@ -2,6 +2,7 @@
 #include "model_manager.hpp"
 #include "model_catalog.hpp"
 #include "evaluation.hpp"
+#include "bleu.hpp"
 #include "evaluation_input.hpp"
 #include "quality.hpp"
 #include <algorithm>
@@ -50,16 +51,18 @@ void compare_models(const std::filesystem::path& nllb,const std::filesystem::pat
     // Sequential single-engine residency, same host and references.
     auto a=run(uft::NmtModel::nllb),b=run(uft::NmtModel::marian_en_id);
     uft::evaluation::Chrf ca,cb;
+    uft::evaluation::Bleu ba,bb;
     unsigned exact=0;
     for(std::size_t i=0;i<input.size();++i){
         if(a.outputs[i].empty()||b.outputs[i].empty())continue;
         ca.add(a.outputs[i],refs[i]);cb.add(b.outputs[i],refs[i]);
+        ba.add(a.outputs[i],refs[i]);bb.add(b.outputs[i],refs[i]);
         if(a.outputs[i]==b.outputs[i])++exact;
     }
     std::cout<<std::fixed<<std::setprecision(3)
              <<"paired_nmt_rows="<<ca.segments()<<'/'<<input.size()
              <<"\npaired_nmt_exact_agreement_rows="<<exact<<'\n';
-    auto report=[&](const char* label,const Run& r,const uft::evaluation::Chrf& metric){
+    auto report=[&](const char* label,const Run& r,const uft::evaluation::Chrf& metric,const uft::evaluation::Bleu& bleu){
         std::cout<<label<<"_failed="<<r.failed<<"\n"<<label<<"_flagged="<<r.flags
                  <<"\n"<<label<<"_first_request_ms="<<r.times.front()<<'\n';
         if(r.times.size()>1){
@@ -71,8 +74,11 @@ void compare_models(const std::filesystem::path& nllb,const std::filesystem::pat
         if(metric.segments()==input.size())std::cout<<label<<"_paired_chrf2="<<metric.score()<<'\n';
         else if(metric.segments())std::cout<<label<<"_partial_paired_chrf2_not_comparable="<<metric.score()<<'\n';
         else std::cout<<label<<"_paired_chrf2=NA\n";
+        if(metric.segments()==input.size())std::cout<<label<<"_paired_bleu_13a="<<bleu.score()<<'\n';
+        else if(metric.segments())std::cout<<label<<"_partial_paired_bleu_13a_not_comparable="<<bleu.score()<<'\n';
+        else std::cout<<label<<"_paired_bleu_13a=NA\n";
     };
-    report("nllb",a,ca);report("marian",b,cb);
+    report("nllb",a,ca,ba);report("marian",b,cb,bb);
     // No corpus text, ranking, or per-model peak RSS claims from this shared process.
     if(a.failed||b.failed)throw std::runtime_error("Paired NMT diagnostic had incomplete coverage.");
 }
