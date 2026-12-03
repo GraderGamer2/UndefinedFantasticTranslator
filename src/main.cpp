@@ -466,6 +466,7 @@ void refresh_catalog(Ui& u){
         u.rebuilding_catalog=false;
         gtk_check_button_set_active(u.model_license,FALSE);
         gtk_check_button_set_active(u.remove_confirm,FALSE);
+        if(u.model_status)gtk_label_set_text(u.model_status,"Catalog changed. Verify the selected model to check installation status.");
     }
     model_coverage(u);
 }
@@ -758,6 +759,7 @@ void activate(GtkApplication* app, gpointer data) {
         gtk_check_button_set_active(s->model_license,FALSE);
         gtk_check_button_set_active(s->remove_confirm,FALSE);
         model_coverage(*s);
+        if(s->model_status)gtk_label_set_text(s->model_status,"Selection changed. Verify the selected model to check installation status.");
     }),u);
     for(auto* selector:{u->from,u->to,u->model_family})g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);
     g_signal_connect(u->catalog_query,"changed",G_CALLBACK(+[](GtkEditable*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);

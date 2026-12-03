@@ -1,13 +1,85 @@
 #include "nmt.hpp"
 #include "model_manager.hpp"
 #include "model_catalog.hpp"
+#include "evaluation.hpp"
+#include "evaluation_input.hpp"
+#include "quality.hpp"
+#include <algorithm>
+#include <chrono>
+#include <iomanip>
 #include <iostream>
 #include <cstdlib>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
+namespace {
+void compare_models(const std::filesystem::path& nllb,const std::filesystem::path& marian,
+                    const std::filesystem::path& source,const std::filesystem::path& reference){
+    const auto input=uft::evaluation_input::lines(source),refs=uft::evaluation_input::lines(reference);
+    if(input.size()!=refs.size()||input.size()>64)throw std::runtime_error("Invalid paired comparison corpus.");
+    for(std::size_t i=0;i<input.size();++i){
+        if(input[i].size()>4096||refs[i].size()>4096||
+           !uft::quality::has_text(input[i])||!uft::quality::has_text(refs[i]))
+            throw std::runtime_error("Paired diagnostic requires short valid nonblank rows.");
+    }
+    uft::NllbEngine engine(nllb,marian);
+    uft::Controller controller(&engine);
+    struct Run {
+        std::vector<std::string> outputs;
+        std::vector<double> times;
+        unsigned failed=0,flags=0;
+    };
+    auto run=[&](uft::NmtModel model){
+        Run result;
+        uft::Request r;r.source="en";r.target="id";r.resources.cpu_threads=2;r.resources.nmt_model=model;
+        for(const auto& line:input){
+            r.text=line;
+            const auto begin=std::chrono::steady_clock::now();
+            auto out=controller.translate(r);
+            result.times.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count());
+            if(out.cancelled||!out.error.empty()||out.text.size()>128*1024||!uft::quality::has_text(out.text)){
+                ++result.failed;result.outputs.emplace_back();continue;
+            }
+            const auto e=uft::quality::compare(line,out.text,"en","id");
+            if(!e.numbers||!e.acronyms||!e.placeholders||!e.line_breaks)++result.flags;
+            result.outputs.push_back(std::move(out.text));
+        }
+        controller.release_models();
+        return result;
+    };
+    // Sequential single-engine residency, same host and references.
+    auto a=run(uft::NmtModel::nllb),b=run(uft::NmtModel::marian_en_id);
+    uft::evaluation::Chrf ca,cb;
+    unsigned exact=0;
+    for(std::size_t i=0;i<input.size();++i){
+        if(a.outputs[i].empty()||b.outputs[i].empty())continue;
+        ca.add(a.outputs[i],refs[i]);cb.add(b.outputs[i],refs[i]);
+        if(a.outputs[i]==b.outputs[i])++exact;
+    }
+    std::cout<<std::fixed<<std::setprecision(3)
+             <<"paired_nmt_rows="<<ca.segments()<<'/'<<input.size()
+             <<"\npaired_nmt_exact_agreement_rows="<<exact<<'\n';
+    auto report=[&](const char* label,const Run& r,const uft::evaluation::Chrf& metric){
+        std::cout<<label<<"_failed="<<r.failed<<"\n"<<label<<"_flagged="<<r.flags
+                 <<"\n"<<label<<"_first_request_ms="<<r.times.front()<<'\n';
+        if(r.times.size()>1){
+            auto warm=std::vector<double>(r.times.begin()+1,r.times.end());
+            std::sort(warm.begin(),warm.end());
+            const auto mid=warm.size()/2;
+            std::cout<<label<<"_warm_median_request_ms="<<(warm.size()%2?warm[mid]:(warm[mid-1]+warm[mid])/2)<<'\n';
+        }
+        if(metric.segments()==input.size())std::cout<<label<<"_paired_chrf2="<<metric.score()<<'\n';
+        else if(metric.segments())std::cout<<label<<"_partial_paired_chrf2_not_comparable="<<metric.score()<<'\n';
+        else std::cout<<label<<"_paired_chrf2=NA\n";
+    };
+    report("nllb",a,ca);report("marian",b,cb);
+    // No corpus text, ranking, or per-model peak RSS claims from this shared process.
+    if(a.failed||b.failed)throw std::runtime_error("Paired NMT diagnostic had incomplete coverage.");
+}
+}
 int main(int argc,char** argv){
-    if(argc!=2||std::string_view(argv[1])!="--accept-model-terms")return 2;
+    if((argc!=2&&argc!=6)||std::string_view(argv[1])!="--accept-model-terms"||
+       (argc==6&&std::string_view(argv[2])!="--compare"))return 2;
     ::umask(0077);
     char tmp[]="/tmp/uft-marian-test-XXXXXX";
     if(!mkdtemp(tmp))return 1;
@@ -72,7 +144,9 @@ int main(int argc,char** argv){
         require(!manager.import_directory(index,local,true,{},{}).error.empty());
         r.resources.nmt_model=uft::NmtModel::marian_en_id;r.text="Good morning.";
         require(c.translate(r).text==single);
-        c.release_models();require(manager.remove(index,{}).error.empty());
+        c.release_models();
+        if(argc==6)compare_models(argv[3],dest,argv[4],argv[5]);
+        require(manager.remove(index,{}).error.empty());
         require(std::filesystem::exists(local/"model.bin"));
         std::cout<<"marian_local_import=passed\n";
         require(!std::filesystem::exists(uft::catalog::installed(storage.root(),index)));

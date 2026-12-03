@@ -2,6 +2,7 @@
 #include "instance_lock.hpp"
 #include <glib.h>
 #include "evaluation.hpp"
+#include "evaluation_input.hpp"
 #include "model_catalog.hpp"
 #include "quality.hpp"
 #ifdef UFT_HAVE_NMT
@@ -33,30 +34,6 @@ int integer(std::string_view s,int lo,int hi){
     if(e!=std::errc{}||p!=s.data()+s.size()||v<lo||v>hi)throw std::runtime_error("Invalid thread or GPU layer count.");
     return v;
 }
-std::vector<std::string> lines(const fs::path& p){
-    if(!fs::is_regular_file(p))throw std::runtime_error("Evaluation input must be a regular file.");
-    std::ifstream f(p,std::ios::binary);
-    if(!f)throw std::runtime_error("Cannot open aligned evaluation file.");
-    std::vector<std::string> result;
-    std::string line;
-    std::size_t bytes=0;
-    // Bounded streaming input, including files that change while reading.
-    for(char c;f.get(c);){
-        if(++bytes>8*1024*1024)throw std::runtime_error("Evaluation file exceeds 8 MiB.");
-        if(c=='\n'){
-            if(!line.empty()&&line.back()=='\r')line.pop_back();
-            result.push_back(std::move(line));line.clear();
-            if(result.size()>10000)throw std::runtime_error("Too many evaluation rows.");
-        }else{
-            if(line.size()>=128*1024)throw std::runtime_error("Evaluation line exceeds 128 KiB.");
-            line+=c;
-        }
-    }
-    if(f.bad()||!f.eof())throw std::runtime_error("Evaluation file read failed.");
-    if(!line.empty()){if(line.back()=='\r')line.pop_back();result.push_back(std::move(line));}
-    if(result.empty()||result.size()>10000)throw std::runtime_error("Invalid evaluation row count.");
-    return result;
-}
 bool supports(const Engine* engine,const Request& r){
     if(!engine)return false;
     const auto caps=engine->capabilities();
@@ -74,7 +51,7 @@ int main(int argc,char** argv){
     ::umask(0077);
     try{
         if((argc<10||argc>12)||std::string_view(argv[1])!="--accept-model-terms"){
-            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint|--roundtrip]\n";
+            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint|--roundtrip|--row-flags]\n";
             return 2;
         }
         Request r;
@@ -85,7 +62,8 @@ int main(int argc,char** argv){
         const std::string_view nmt_model=argc>=11?argv[10]:"nllb";
         const bool fingerprint=argc==12&&std::string_view(argv[11])=="--fingerprint";
         const bool roundtrip=argc==12&&std::string_view(argv[11])=="--roundtrip";
-        if(argc==12&&!fingerprint&&!roundtrip)throw std::runtime_error("Unknown benchmark option.");
+        const bool row_flags=argc==12&&std::string_view(argv[11])=="--row-flags";
+        if(argc==12&&!fingerprint&&!roundtrip&&!row_flags)throw std::runtime_error("Unknown benchmark option.");
         if(fingerprint&&r.mode!=Mode::nmt)throw std::runtime_error("Fingerprint diagnostic supports NMT only.");
         if(nmt_model=="marian-en-id"){
             if(r.mode==Mode::llm||r.source!="en"||r.target!="id")throw std::runtime_error("Marian benchmark requires NMT or hybrid English to Indonesian.");
@@ -93,8 +71,9 @@ int main(int argc,char** argv){
         }else if(nmt_model!="nllb")throw std::runtime_error("Unknown NMT model.");
         if(r.source==r.target||!hymt::model(r.resources.llm_quant))throw std::runtime_error("Invalid language pair or quantization.");
         if(r.mode==Mode::nmt&&r.resources.gpu_layers!=0)throw std::runtime_error("NMT is CPU-only.");
-        auto source=lines(argv[5]),refs=lines(argv[6]);
+        auto source=evaluation_input::lines(argv[5]),refs=evaluation_input::lines(argv[6]);
         if(source.size()!=refs.size())throw std::runtime_error("Source and reference row counts differ.");
+        if(row_flags&&source.size()>64)throw std::runtime_error("Row diagnostic supports at most 64 synthetic rows.");
         if(roundtrip&&(r.mode!=Mode::nmt||nmt_model!="nllb"||source.size()>64))
             throw std::runtime_error("Round-trip diagnostic requires NLLB NMT, at most 64 aligned rows.");
         if(roundtrip&&std::any_of(source.begin(),source.end(),[](const auto& line){return line.size()>4096;}))
@@ -134,7 +113,10 @@ int main(int argc,char** argv){
             const auto start=std::chrono::steady_clock::now();
             auto out=controller.translate(r);
             latency.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
-            if(out.cancelled||!out.error.empty()||out.text.size()>128*1024||!quality::has_text(out.text)){update("F\n");++failed;continue;}
+            if(out.cancelled||!out.error.empty()||out.text.size()>128*1024||!quality::has_text(out.text)){
+                if(row_flags)std::cout<<"row="<<i+1<<" status=failed\n";
+                update("F\n");++failed;continue;
+            }
             if(digest){update("S"+std::to_string(out.text.size())+":");update(out.text);}
             primary.add(out.text,refs[i]);
             const auto structural=quality::compare(r.text,out.text,r.source,r.target);
@@ -142,7 +124,12 @@ int main(int argc,char** argv){
             if(!structural.acronyms)++acronym_flags;
             if(!structural.placeholders)++placeholder_flags;
             if(!structural.line_breaks)++line_flags;
-            if(!structural.numbers||!structural.acronyms||!structural.placeholders||!structural.line_breaks)++flagged;
+            if(!structural.numbers||!structural.acronyms||!structural.placeholders||!structural.line_breaks){
+                ++flagged;
+                if(row_flags)std::cout<<"row="<<i+1<<" numeric="<<!structural.numbers
+                    <<" acronym="<<!structural.acronyms<<" placeholder="<<!structural.placeholders
+                    <<" line_break="<<!structural.line_breaks<<'\n';
+            }
             if(out.primary_engine=="NMT")++nmt_selected;
             if(out.primary_engine=="LLM")++llm_selected;
             if(roundtrip){

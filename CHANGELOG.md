@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Batched comparison, corpus input and download preflight (unreleased)
+
+- Build #32 passed all 22 native tests, packaged startup and matched diagnostics, real NLLB smoke (chrF2 86.501), extended 12/12 (75.923), and round-trip 12/12 (reconstruction chrF2 77.475, three exact, zero reverse failures, 7068.662 ms reverse-request time). Preview artifact 15697251537 (21,836,548 compressed bytes), diagnostics 15697486720 (14,366,817 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47059250125 . No semantic accuracy claim.
+- Replace byte-at-a-time benchmark file parsing with bounded block splitting and shared stable descriptor reads; preserve alignment, reject symlinks/FIFOs and oversized files/rows/counts. Standalone contract passed locally GCC 14.2/C++23/O3/Zen 3/LTO with warnings enabled; exact three tested Git blob hashes match. No quantified speed claim.
+- Explicit --row-flags diagnostic on at most 64 synthetic rows reports row ID and structural categories only. Add paired NLLB/Marian diagnostic to existing live lifecycle smoke, reusing installed fixtures, fixed two-thread sequential execution, shared-row chrF2/coverage, agreement, latency and flags. No automatic selection or semantic ranking, no per-model RSS claim from shared process; real comparison pending.
+- Installed model verification uses shared bounded stable reader. Preflight all known partial assets and total remaining space before network download; reject a later unsafe asset before starting earlier files. Reset displayed model status after catalog/selection changes. Same-user races and post-check disk changes remain limitations. Integrated model manager, desktop and paired real inference tests pending. No new runtime dependencies or inference settings.
+
+
 ## 2026-12-03 — Batched desktop consistency, preference migration and round-trip diagnostics (unreleased)
 
 - Build #31 passed all 21 native regressions, actual packaged startup/unsafe-lock recovery, NLLB smoke and matched separate diagnostic (chrF2 83.613 for both). AppImage artifact 15696225635 (21,844,715 compressed bytes), diagnostic artifact 15694949750 (14,364,277 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47057602490 . No target hardware or licensed HY-MT inference claim.

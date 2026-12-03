@@ -73,6 +73,14 @@ int main(){
         check(!manager.inspect(0,{}).error.empty());
         std::filesystem::remove(staging_nmt/"unexpected");
         check(manager.remove(0,{}).error.empty());
+        // A bad later asset must fail before opening/downloading model.bin.
+        std::filesystem::create_directory(staging_nmt);
+        std::filesystem::create_symlink(outside,staging_nmt/"config.json");
+        check(!manager.download(0,true,{},{}).error.empty());
+        check(!std::filesystem::exists(staging_nmt/"model.bin"));
+        check(std::filesystem::file_size(outside)==4);
+        std::filesystem::remove(staging_nmt/"config.json");
+        check(manager.remove(0,{}).error.empty());
         const auto dir=std::filesystem::path(tmp)/"local";
         std::filesystem::create_directory(dir);
         check(!manager.import_directory(1,dir,true,{},{}).error.empty());

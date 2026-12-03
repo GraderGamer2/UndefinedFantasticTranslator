@@ -87,10 +87,13 @@ bool valid_hash(int fd,std::string_view expected,std::uintmax_t exact,std::uintm
     return read_bytes==size&&fd_size(fd)==size&&expected==g_checksum_get_string(hash.get());
 }
 bool verify_file(const fs::path& p,std::string_view hash,std::uintmax_t size,std::uintmax_t cap,std::stop_token stop) {
-    Fd fd(::open(p.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
-    struct stat st{};
-    if(::fstat(fd.fd,&st)!=0||!S_ISREG(st.st_mode)) return false;
-    return valid_hash(fd.fd,hash,size,cap,stop);
+    if(!size||size>cap)return false;
+    std::unique_ptr<GChecksum,decltype(&g_checksum_free)> digest(g_checksum_new(G_CHECKSUM_SHA256),g_checksum_free);
+    if(!digest)throw std::runtime_error("Cannot initialize SHA-256.");
+    asset_reader::read_exact(p,size,[&]{check(stop);},[&](std::string_view bytes){
+        g_checksum_update(digest.get(),reinterpret_cast<const guchar*>(bytes.data()),static_cast<gssize>(bytes.size()));
+    });
+    return hash==g_checksum_get_string(digest.get());
 }
 struct CurlGlobal {
     CurlGlobal(){if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)throw std::runtime_error("Cannot initialize HTTPS.");}
@@ -379,6 +382,11 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
             if(verify_install(root_,index,stop))return ok("Already installed and verified.");
             return fail("Existing model entry is invalid; remove it before downloading.");
         }
+        // Validate every existing partial asset before contacting the network.
+        // Do not begin a large transfer only to discover a later unsafe file.
+        const auto [received,total]=partial_bytes(root_,index,stop);
+        if(fs::space(dest.parent_path()).available<total-received)
+            return fail("Not enough free disk space for the remaining model package.");
         Fd parent(::open(dest.parent_path().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
         auto result=ok("Model installed and verified. Select the corresponding translation mode.");
         auto uncertain=ok("Model installed and verified, but directory sync failed; crash durability is uncertain.");
