@@ -38,6 +38,18 @@ int main(){
     require(joined==doc&&translated==4);
     require(!parts.front().translate&&parts.front().text=="  ");
     require(!parts.back().translate&&parts.back().text=="  ");
+    const std::string unicode_doc="Hi!\u0085\u2028Bye!\u2029  End!";
+    const auto unicode_parts=plan_document(unicode_doc,10,prompt_count);
+    std::string unicode_joined;
+    std::size_t unicode_translated=0;
+    for(const auto& p:unicode_parts){
+        unicode_joined+=p.text;
+        if(p.translate){
+            require(p.text=="Hi!"||p.text=="Bye!"||p.text=="End!");
+            ++unicode_translated;
+        }
+    }
+    require(unicode_joined==unicode_doc&&unicode_translated==3);
     bool unbreakable=false;
     try{(void)plan_document("Short!\nabcdefghijklmnop",10,prompt_count);}
     catch(const std::runtime_error&){unbreakable=true;}

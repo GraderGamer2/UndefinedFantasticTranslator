@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Unicode line preservation and packaged privacy regression (unreleased)
+
+- Build #34 passed all 23 native regressions, actual NLLB smoke (chrF2 83.613), matched diagnostics and packaged headless Wayland UI, worker delivery/cancellation and limited IPv4/IPv6 destination check. Preview artifact 15696944483 (21,832,263 compressed bytes), diagnostics 15697384763 (14,369,068 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47061685943 . No target GNOME or model inference privacy certification.
+- Share a bounded allocation-free explicit line scanner across NMT and oversized HY-MT document planning. Preserve CRLF, CR, LF, NEL, Unicode line and paragraph separators verbatim, avoiding accidental translation of separator bytes. Ordinary LLM prompts unchanged. Standalone scanner regression passed GCC 14.2/C++23/O3/Zen 3/LTO with exact source/test blob hashes; new integrated planner and NMT checks pending. Reject NEL/LS/PS inside single-line glossary terms, with regressions. Reference: Unicode Standard section 5.8, https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-5/ .
+- Explicit packaged Wayland smoke now fails CI on failure rather than hiding it, clears inherited XDG storage overrides in the disposable session, checks final HOME entries and absence of saved preferences/dictionary content. This does not detect transient writes or writes outside HOME; external services may affect the result. Actual expanded diagnostic pending. No added runtime dependencies, timers, networking, model or decoding changes.
+
 ## 2026-12-03 — Packaged Wayland contract, desktop consistency and paired results (unreleased)
 
 - Build #33 passed 23 native regressions, actual NLLB and Marian lifecycle, paired comparison and packaging. Artifact 15697443910 (21,849,037 compressed bytes), diagnostics 15697561435 (14,368,547 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47060666874 . Twelve matched en→id rows: NLLB chrF2 75.923, warm median 390.903 ms, first request 2575.746 ms, one flagged row; Marian 71.980, 52.579 ms, 338.217 ms, two flagged rows. Four exact agreements; no failures. NLLB remains default; no target-device or representative quality claim. NLLB extended row 4 flagged numeric; no raw text reviewed.

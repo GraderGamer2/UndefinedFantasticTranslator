@@ -1,4 +1,5 @@
 #pragma once
+#include "line_span.hpp"
 #include <cstddef>
 #include <stdexcept>
 #include <string_view>
@@ -104,13 +105,7 @@ std::vector<DocumentPart> plan_document(std::string_view source,std::size_t budg
         if(out.size()>1024)throw std::runtime_error("Too many document parts; use smaller sections.");
     };
     for(std::size_t pos=0;pos<source.size();){
-        auto end=source.find_first_of("\r\n",pos);
-        if(end==std::string_view::npos)end=source.size();
-        auto next=end;
-        if(next<source.size()){
-            ++next;
-            if(source[end]=='\r'&&next<source.size()&&source[next]=='\n')++next;
-        }
+        const auto [end,next]=line_span(source,pos);
         const auto line=source.substr(pos,end-pos);
         const auto first=line.find_first_not_of(" \t");
         if(first==std::string_view::npos)add(source.substr(pos,next-pos),false);

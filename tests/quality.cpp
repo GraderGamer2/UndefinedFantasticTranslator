@@ -11,6 +11,16 @@ int main(){
     try{(void)uft::quality::parse_glossary("\u3000 => word");}
     catch(const std::invalid_argument&){blank_rejected=true;}
     check(blank_rejected);
+    for(const auto* separator:{"\u0085","\u2028","\u2029"}){
+        bool rejected=false;
+        try{validate_glossary({{std::string("a")+separator+"b","word"}});}
+        catch(const std::invalid_argument&){rejected=true;}
+        check(rejected);
+        rejected=false;
+        try{validate_glossary({{"word",std::string("a")+separator+"b"}});}
+        catch(const std::invalid_argument&){rejected=true;}
+        check(rejected);
+    }
     check(compare("%2$s {0} %1$d","{0} %1$d %2$s").placeholders);
     check(!compare("Amount: %.2f","Jumlah: %.3f").placeholders);
     check(!compare("{price:.2f}","{price:.3f}").placeholders);

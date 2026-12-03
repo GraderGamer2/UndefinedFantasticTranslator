@@ -9,16 +9,18 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Initial native Wayland-only GTK frontend compiled in foundation build #1; current preview and actual desktop launch unverified.
 - [x] Zen 3 release flags and CMake IPO configuration; core locally compiled directly with GCC 14 and LTO.
 - [x] Local core tests for storage, symlink rejection, missing backends, cancellation and concurrent-submission rejection.
-- [ ] Verify Wayland launch, CJK/RTL/IME/clipboard, filesystem writes, and idle wakeups on Debian 13. Full GUI compilation verified in build #33; headless packaged GUI diagnostic implemented, execution pending.
+- [ ] Verify Wayland launch, CJK/RTL/IME/clipboard, filesystem writes, and idle wakeups on Debian 13. Build #34 passed the packaged headless Wayland UI contract; target GNOME, IME, clipboard, idle and filesystem acceptance remain open.
 - [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
 - [x] Event-driven translation progress with bounded integer updates, job IDs and weak window references; build #12 passed integrated CI.
-- [ ] Test progress, cancellation and lifecycle on Wayland. Packaged model-free widget/worker release-cancel diagnostic implemented, actual execution pending.
+- [ ] Test progress, cancellation and lifecycle on Wayland. Build #34 passed packaged model-free worker release/cancellation delivery; real inference and target desktop acceptance remain open.
 - [x] Explicit private preferences save/load, validated format, atomic replacement, safe defaults; standalone settings tests passed and exact source hashes verified, build #9 passed integrated tests.
 - [x] Explicit headless startup diagnostic with shared RAII instance lock and distinct failure codes; build #25 passed native regression and startup diagnostic.
 - [x] In-window worker-construction failure handling, explicit catalog-to-engine selection, compact resource/removal rows and bounded progress updates; build #29 passed integrated compilation.
 - [x] Source/language edit invalidates stale output; explicit NMT preference persistence with version-1 migration and 13 standalone format assertions passed (exact staged hashes); build #32 passed integrated tests, desktop pending.
 - [ ] Verify startup errors and usability on target desktop; GPU offload remains session-only.
 - [x] Session-local CPU threads and model retention controls compiled in build #4; target UI behavior pending. Added LLM quant and offload controls, build #6 compiled; target UI behavior pending.
+
+- [x] Build #34 passed packaged model-free UI and worker delivery under headless Weston; limited IPv4/IPv6 trace passed. New explicit smoke is blocking when requested; HOME final-state assertion pending.
 
 ## Phase 2 — NMT
 - [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. Build #4 passed, including actual NLLB inference and AppImage packaging.
@@ -30,6 +32,8 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Optional offline CLD2 automatic source detection with explicit abstention, supported-language mapping and controller integration; build #13 passed integrated detector and real auto-source NLLB smoke; multilingual accuracy evaluation pending.
 - [x] Conservative token-budget-aware NLLB long-line segmentation; preserve separators, abstain on unbreakable sentences, warn about context loss; standalone planner tests passed, build #14 passed integrated segmentation and oversized-unbreakable-line rejection smoke; added real-tokenizer long-document assembly/formatting/cancellation diagnostic; build #28 passed real 816-token/two-chunk assembly and cancellation; broader quality validation pending.
 - [ ] Verify tokenizer parity, broader language coverage, full language-aware sentence segmentation and accuracy benchmarks. NLLB is CC BY-NC 4.0; no permanent default selected.
+
+- [x] Shared byte-preserving explicit Unicode line scanner for NMT and oversized LLM planner; standalone scanner regression passed locally with exact blob hashes. Integrated engine and planner checks pending; no change to ordinary LLM prompts.
 
 ## Phase 3 — LLM
 - [x] Pin llama.cpp b8100 commit, static CPU/Vulkan configuration, no server/tools/examples/common/remote inference. Build #5 successfully compiled and linked both engines.
@@ -92,7 +96,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Separate matched target diagnostics bundle, explicit CPU sweep/single-config benchmark and aggregate CPU time metrics; build #31 passed matched packaged NLLB diagnostic; target hardware execution pending.
 - [ ] Profile CPU/Vulkan inference, quantized kernels, allocations, cache, synchronization, compiler PGO and LTO.
 - [x] Initial source/CI dependency and privacy audit, bounded native model verification, NMT pre-append output cap and allocation fixes; standalone reader test passed with GCC 14.2/Zen 3/LTO, matching staged hashes; build #23 passed integrated tests.
-- [ ] Audit all dependency logging, telemetry, filesystem writes and network activity. Model-free GUI IPv4/IPv6 destination trace diagnostic implemented, execution pending; full dynamic acceptance still required. No continuous inference, polling or timers.
+- [ ] Audit all dependency logging, telemetry, filesystem writes and network activity. Build #34 passed the limited model-free GUI IPv4/IPv6 destination trace. Added disposable HOME final-state check; execution pending. Full dynamic acceptance still required. No continuous inference, polling or timers.
 - [x] Opt-in controlled NLLB repeatability diagnostic with framed corpus fingerprints, thread-count and AVX2 comparisons; build #25 reproduced both observed scores on one Xeon runner, default 86.501 vs combined AVX2 caps 83.613; no production override.
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 

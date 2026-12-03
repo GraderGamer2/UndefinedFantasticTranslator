@@ -191,8 +191,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
         };
         while (pos < request.text.size()) {
             check_stop(stop);
-            const auto end = request.text.find_first_of("\r\n", pos);
-            const auto last = end == std::string::npos ? request.text.size() : end;
+            const auto [last,next_line] = segmentation::line_span(request.text,pos);
             auto line = std::string_view(request.text).substr(pos, last-pos);
             const auto start = line.find_first_not_of(" \t");
             if (start == std::string_view::npos) append(line);
@@ -222,12 +221,8 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                 }
                 append(line.substr(tail+1));
             }
-            pos = last;
-            if (pos < request.text.size()) {
-                append(std::string_view(request.text).substr(pos++,1));
-                if (output.back() == '\r' && pos < request.text.size() && request.text[pos] == '\n')
-                    append(std::string_view(request.text).substr(pos++,1));
-            }
+            append(std::string_view(request.text).substr(last,next_line-last));
+            pos = next_line;
             if (progress) progress(static_cast<double>(pos) / request.text.size());
             check_stop(stop);
         }

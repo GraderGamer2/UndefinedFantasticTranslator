@@ -204,7 +204,7 @@ void validate_glossary(const Glossary& glossary) {
     std::size_t bytes=0;
     for(const auto& term:glossary){
         for(const auto* value:{&term.source,&term.target}){
-            if(value->size()>512||!has_text(*value)||value->find_first_of("\r\n")!=std::string::npos)
+            if(value->size()>512||!has_text(*value)||breaks(*value)!=0)
                 throw std::invalid_argument("Invalid glossary phrase (1–512 UTF-8 bytes, single line).");
             bytes+=value->size();
         }
