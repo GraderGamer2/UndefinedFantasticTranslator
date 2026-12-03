@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Local import and explicit preferences (unreleased)
+
+- Build #8 succeeded: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47022791491 . Artifact 15680552712 (20,531,842 compressed bytes). NLLB five-row illustrative en→id smoke benchmark: chrF2 83.613, 5/5 rows, zero structural flags, first request 3295.953 ms, median 338.386 ms, total 4609.661 ms, peak RSS 740408 KiB, two CPU threads on CI. Not representative model quality or target hardware performance.
+- Added native GTK4 file dialog (GTK 4.10 API), explicit local GGUF import with size/hash validation, bounded cancellable copy, owner-private temporary file and no-replace publication. Original source unchanged. Fixed available disk check order after corrupt full-length partial reset. No arbitrary model acceptance.
+- Explicit private versioned preferences save/load, atomic replacement and range checks, no stored translation content, search history or license confirmations. GPU offloading resets to CPU each startup. Added settings and invalid/cancelled import tests. Added event-driven model language coverage and selected-pair compatibility indicators. Standalone settings tests (default, round-trip, replacement, invalid values, malformed file, symlink refusal) passed with GCC 14.2 C++23/O3/Zen 3/LTO; staged settings source/header hashes exactly match the tested files. The standalone test uses a temporary private Config directory; integrated CTest and native file dialog/actual valid model import still pending.
+
 ## 2026-12-03 — Offline reference-based evaluation (unreleased)
 
 - Verified build #7 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47021837448): hybrid preview compiled, regression tests and NLLB real-model smoke passed, AppImage packaged. Actual HY-MT and hybrid inference remain unverified.

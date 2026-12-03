@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "settings.hpp"
 #ifdef UFT_HAVE_MODELS
 #include "model_manager.hpp"
 #include "model_catalog.hpp"
@@ -13,6 +14,8 @@
 #include <memory>
 #include <gtk/gtk.h>
 #include <cstdlib>
+#include <exception>
+#include <utility>
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <fcntl.h>
@@ -33,6 +36,7 @@ constexpr const char* modes[] = {"NMT only", "LLM only (pending)", "Hybrid (pend
 #endif
 constexpr unsigned language_count = sizeof(language_codes) / sizeof(language_codes[0]);
 struct Ui {
+    std::filesystem::path root;
     GtkTextBuffer* source{};
     GtkTextBuffer* output{};
     GtkTextBuffer* alternative{};
@@ -59,6 +63,8 @@ struct Ui {
     GtkCheckButton* remove_confirm{};
     GtkEntry* search{};
     GtkLabel* model_status{};
+    GtkLabel* model_coverage{};
+    bool chooser_open = false;
     bool model_operation = false;
     unsigned operation_id = 0;
 #ifdef UFT_HAVE_MODELS
@@ -74,7 +80,7 @@ struct Ui {
     uft::Controller controller;
     uft::Worker worker;
     explicit Ui(const std::filesystem::path& root)
-      :
+      : root(root),
 #ifdef UFT_HAVE_MODELS
         manager(root),
 #endif
@@ -173,6 +179,19 @@ std::string read(GtkTextBuffer* buffer) {
     g_free(value);
     return result;
 }
+void save_preferences(GtkButton*, gpointer data) {
+    auto& u=*static_cast<Ui*>(data);
+    if(u.busy||u.chooser_open)return;
+    try {
+        uft::Settings s;
+        s.source=gtk_drop_down_get_selected(u.from);s.target=gtk_drop_down_get_selected(u.to);
+        s.mode=gtk_drop_down_get_selected(u.mode);s.threads=gtk_spin_button_get_value_as_int(u.cpu_threads);
+        s.retain=gtk_check_button_get_active(u.retain_model);
+        if(u.quant)s.quant=gtk_drop_down_get_selected(u.quant);
+        uft::save_settings(u.root,s);
+        gtk_label_set_text(u.status,"Preferences saved. GPU offload resets to CPU at startup.");
+    } catch(const std::exception& e){gtk_label_set_text(u.status,e.what());}
+}
 void translate(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
     const auto from = gtk_drop_down_get_selected(u.from);
@@ -230,12 +249,12 @@ struct ModelProgress {
     ModelProgress(GtkWindow* w,unsigned i,int p):id(i),percent(p){g_weak_ref_init(&window,G_OBJECT(w));}
     ~ModelProgress(){g_weak_ref_clear(&window);}
 };
-enum class ModelAction { search, inspect, download, remove };
-void model_action(Ui& u, ModelAction action) {
-    if(u.busy)return;
+enum class ModelAction { search, inspect, download, remove, import_gguf };
+void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
+    if(u.busy||u.chooser_open)return;
     const auto index=gtk_drop_down_get_selected(u.model_choice);
     const bool accepted=gtk_check_button_get_active(u.model_license);
-    if(action==ModelAction::download&&!accepted) {
+    if((action==ModelAction::download||action==ModelAction::import_gguf)&&!accepted) {
         gtk_label_set_text(u.model_status,"Read the selected model license and confirm eligibility first.");return;
     }
     if(action==ModelAction::remove&&!gtk_check_button_get_active(u.remove_confirm)) {
@@ -247,7 +266,7 @@ void model_action(Ui& u, ModelAction action) {
     u.cancel_requested=false;u.model_operation=true;
     const auto id=++u.operation_id;
     auto* state=&u;
-    auto operation=[state,action,index,accepted,query,id](std::stop_token stop)->uft::Result {
+    auto operation=[state,action,index,accepted,query,id,local=std::move(local)](std::stop_token stop)->uft::Result {
         if(action==ModelAction::search)return state->manager.search(query,stop);
         if(action==ModelAction::inspect)return state->manager.inspect(index,stop);
         if(action==ModelAction::remove){
@@ -256,7 +275,7 @@ void model_action(Ui& u, ModelAction action) {
             return state->manager.remove(index,stop);
         }
         int last=-1;
-        return state->manager.download(index,accepted,stop,[&](double f){
+        const uft::Progress report=[&](double f){
             const int percent=static_cast<int>(100*f);
             if(percent<=last)return;
             last=percent;
@@ -267,14 +286,16 @@ void model_action(Ui& u, ModelAction action) {
                 if(w){
                     auto* s=static_cast<Ui*>(g_object_get_data(G_OBJECT(w),"uft-ui"));
                     if(s&&s->busy&&s->model_operation&&s->operation_id==m.id&&!s->cancel_requested){
-                        const auto label="Download: "+std::to_string(m.percent)+"% (verifying before installation)";
+                        const auto label="Transfer: "+std::to_string(m.percent)+"% (verification required before installation)";
                         gtk_label_set_text(s->model_status,label.c_str());
                     }
                     g_object_unref(w);
                 }
                 return G_SOURCE_REMOVE;
             },msg,[](gpointer p){delete static_cast<ModelProgress*>(p);});
-        });
+        };
+        if(action==ModelAction::import_gguf)return state->manager.import_gguf(index,local,accepted,stop,report);
+        return state->manager.download(index,accepted,stop,report);
     };
     if(!u.worker.submit_operation(std::move(operation),[delivery](uft::Result result){
         delivery->result=std::move(result);
@@ -290,6 +311,63 @@ void model_action(Ui& u, ModelAction action) {
     busy_state(u,true);
     gtk_label_set_text(u.model_status,"Working...");
     gtk_label_set_text(u.status,"Model operation in progress. Cancel is available.");
+}
+void model_coverage(Ui& u) {
+    const auto index=gtk_drop_down_get_selected(u.model_choice);
+    if(!uft::catalog::valid(index))return;
+    const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
+    const bool explicit_pair=from>0&&from<language_count&&to<language_count-1&&from!=to+1;
+    const bool supported=explicit_pair&&(index==0||
+        (uft::hymt::language(language_codes[from])&&uft::hymt::language(language_codes[to+1])));
+    std::string info=index==0?
+        "NLLB: English, Indonesian, Japanese, German, Norwegian (both), Chinese, Korean, Arabic, French, Spanish.":
+        "HY-MT: English, Indonesian, Japanese, German, Chinese, Korean, Arabic, French, Spanish. Norwegian unsupported.";
+    info+=supported?" Selected pair supported.":" Selected pair unsupported or not explicit.";
+    gtk_label_set_text(u.model_coverage,info.c_str());
+}
+void choose_local(GtkButton*,gpointer data) {
+    auto& u=*static_cast<Ui*>(data);
+    if(u.busy||u.chooser_open)return;
+    const auto index=gtk_drop_down_get_selected(u.model_choice);
+    if(index==0||!uft::catalog::valid(index)||!gtk_check_button_get_active(u.model_license)){
+        gtk_label_set_text(u.model_status,"Select a GGUF variant and accept its terms first.");return;
+    }
+    struct Choice {
+        GWeakRef window;
+        unsigned index;
+        Choice(GtkWindow* w,unsigned i):index(i){g_weak_ref_init(&window,G_OBJECT(w));}
+        ~Choice(){g_weak_ref_clear(&window);}
+    };
+    auto* choice=new Choice(u.window,index);
+    auto* dialog=gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog,"Import registered local GGUF");
+    gtk_file_dialog_set_modal(dialog,TRUE);
+    u.chooser_open=true;
+    gtk_file_dialog_open(dialog,u.window,nullptr,+[](GObject* object,GAsyncResult* result,gpointer ptr){
+        std::unique_ptr<Choice> choice(static_cast<Choice*>(ptr));
+        GError* error=nullptr;
+        auto* file=gtk_file_dialog_open_finish(GTK_FILE_DIALOG(object),result,&error);
+        auto* w=g_weak_ref_get(&choice->window);
+        if(w){
+            auto* state=static_cast<Ui*>(g_object_get_data(G_OBJECT(w),"uft-ui"));
+            if(state){
+                state->chooser_open=false;
+                if(file&&!state->busy&&gtk_drop_down_get_selected(state->model_choice)==choice->index){
+                    gchar* path=g_file_get_path(file);
+                    if(path&&g_file_is_native(file))model_action(*state,ModelAction::import_gguf,std::filesystem::path(path));
+                    else gtk_label_set_text(state->model_status,"Only local filesystem GGUF files are supported.");
+                    g_free(path);
+                } else if(error&&!g_error_matches(error,GTK_DIALOG_ERROR,GTK_DIALOG_ERROR_DISMISSED)&&
+                          !g_error_matches(error,G_IO_ERROR,G_IO_ERROR_CANCELLED)){
+                    gtk_label_set_text(state->model_status,"File selection failed.");
+                }
+            }
+            g_object_unref(w);
+        }
+        if(file)g_object_unref(file);
+        if(error)g_error_free(error);
+    },choice);
+    g_object_unref(dialog);
 }
 #endif
 void clear(GtkButton*, gpointer data) {
@@ -439,6 +517,9 @@ void activate(GtkApplication* app, gpointer data) {
     button(search_row,"Search",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::search);}),u);
     u->model_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(uft::catalog::dropdown.data()));
     gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_choice));
+    u->model_coverage=GTK_LABEL(gtk_label_new(""));
+    gtk_label_set_wrap(u->model_coverage,TRUE);gtk_label_set_xalign(u->model_coverage,0);
+    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_coverage));
     auto* license=gtk_label_new(nullptr);
     gtk_label_set_markup(GTK_LABEL(license),"<a href=\"https://huggingface.co/facebook/nllb-200-distilled-600M\">NLLB model terms (CC BY-NC 4.0)</a> | <a href=\"https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt\">HY-MT license (excludes EU, UK, South Korea)</a>");
     gtk_label_set_wrap(GTK_LABEL(license),TRUE);
@@ -449,6 +530,7 @@ void activate(GtkApplication* app, gpointer data) {
     auto* model_actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
     gtk_box_append(GTK_BOX(models_box),model_actions);
     button(model_actions,"Download / resume",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::download);}),u);
+    button(model_actions,"Import local GGUF",G_CALLBACK(choose_local),u);
     button(model_actions,"Verify installed",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::inspect);}),u);
     u->remove_confirm=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Confirm removal"));
     gtk_box_append(GTK_BOX(model_actions),GTK_WIDGET(u->remove_confirm));
@@ -457,7 +539,10 @@ void activate(GtkApplication* app, gpointer data) {
         auto* s=static_cast<Ui*>(p);
         gtk_check_button_set_active(s->model_license,FALSE);
         gtk_check_button_set_active(s->remove_confirm,FALSE);
+        model_coverage(*s);
     }),u);
+    for(auto* selector:{u->from,u->to})g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){model_coverage(*static_cast<Ui*>(p));}),u);
+    model_coverage(*u);
     u->model_status=GTK_LABEL(gtk_label_new("No network request until Search or Download is clicked."));
     gtk_label_set_wrap(u->model_status,TRUE);gtk_label_set_xalign(u->model_status,0);
     gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_status));
@@ -477,6 +562,7 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_widget_set_sensitive(u->cancel_button, FALSE);
     u->clear_button = button(actions, "Clear", G_CALLBACK(clear), u);
     button(actions, "Copy translation", G_CALLBACK(copy), u);
+    button(actions,"Save preferences",G_CALLBACK(save_preferences),u);
     u->alternative_copy=button(actions,"Copy alternative",G_CALLBACK(copy_alternative),u);
     gtk_widget_set_sensitive(u->alternative_copy,FALSE);
     gtk_box_append(GTK_BOX(layout), actions);
@@ -492,6 +578,19 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_label_set_selectable(u->checks_label,TRUE);
     gtk_expander_set_child(GTK_EXPANDER(checks),GTK_WIDGET(u->checks_label));
     gtk_box_append(GTK_BOX(layout),checks);
+    try {
+        const auto s=uft::load_settings(u->root);
+        gtk_drop_down_set_selected(u->from,s.source);gtk_drop_down_set_selected(u->to,s.target);
+        gtk_spin_button_set_value(u->cpu_threads,s.threads);gtk_check_button_set_active(u->retain_model,s.retain);
+#ifdef UFT_HAVE_LLM
+        gtk_drop_down_set_selected(u->quant,s.quant);
+#ifdef UFT_HAVE_NMT
+        gtk_drop_down_set_selected(u->mode,s.mode);
+#else
+        gtk_drop_down_set_selected(u->mode,s.mode==1?1:0);
+#endif
+#endif
+    }catch(const std::exception&){gtk_label_set_text(u->status,"Preferences invalid or unreadable; using defaults. Save preferences to replace a regular invalid file.");}
     gtk_window_present(GTK_WINDOW(window));
 }
 }

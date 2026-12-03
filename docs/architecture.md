@@ -57,3 +57,7 @@ Controller executes two independent requests using identical source and target t
 ## Offline evaluation
 
 A separate development-only benchmark target consumes explicit bounded aligned UTF-8 input/reference files. It uses the same controller and application instance lock, no network, and writes aggregate metrics only to stdout. Corpus chrF2 accumulates clipped Unicode character n-gram counts per segment, without treating score as confidence. Partial successful subsets are labeled noncomparable; paired hybrid scores share identical segment coverage. Request timing includes model loading and hybrid sequential unloads; process maximum RSS excludes separate GPU memory measurement. See benchmarks/README.md. No benchmark binary or reference data in the AppImage.
+
+## Local import and preferences
+
+The GTK 4.10 asynchronous file dialog uses a weak window reference and modal selection. Import is serialized through the existing worker and manager lock; an opened non-symlink regular file must match registered size and digest. A bounded copy hashes bytes while writing an exclusive private temporary file, syncs and publishes without replacement. Cancel/failure removes only that temporary file. An explicit save action persists numeric non-content preferences in a bounded versioned file under Config, using private staging and atomic rename. Corrupt settings are reported and defaults used. GPU offload remains session-local. No polling or background save, no license acceptance persistence. Runtime and actual model import tests pending.

@@ -7,6 +7,7 @@
 #include <array>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <fcntl.h>
 #include <memory>
 #include <stdexcept>
@@ -154,8 +155,6 @@ void download_file(const fs::path& p,const std::string& url,std::string_view has
     private_regular(fd.fd);
     auto offset=fd_size(fd.fd);
     if(offset>cap)throw std::runtime_error("Partial file exceeds size limit; remove the partial installation.");
-    // Fail before transfer if the current filesystem cannot accommodate this asset.
-    if(fs::space(p.parent_path()).available < cap-offset)throw std::runtime_error("Not enough free disk space for this model asset.");
     if(offset==exact && valid_hash(fd.fd,hash,exact,cap,stop)){
         if(::fsync(fd.fd)!=0)throw std::runtime_error("Cannot sync verified staging file.");
         if(progress)progress(1.0);
@@ -163,6 +162,7 @@ void download_file(const fs::path& p,const std::string& url,std::string_view has
     }
     // Full-length corrupt files cannot be resumed; discard only this staging file's contents.
     if(offset==cap){if(::ftruncate(fd.fd,0)!=0)throw std::runtime_error("Cannot reset partial file.");offset=0;}
+    if(fs::space(p.parent_path()).available < cap-offset)throw std::runtime_error("Not enough free disk space for this model asset.");
     if(::lseek(fd.fd,static_cast<off_t>(offset),SEEK_SET)<0)throw std::runtime_error("Cannot seek partial file.");
     auto c=https(url,stop);
     Sink sink{fd.fd,offset,cap,stop,&progress};
@@ -286,6 +286,50 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
         }
         if(progress)progress(1.0);
         return ok("Model installed and verified. Select the corresponding translation mode.");
+    });
+}
+Result ModelManager::import_gguf(size_t index,const fs::path& source,bool accepted,std::stop_token stop,const Progress& progress) const {
+    return guarded(stop,[&]{
+        if(index==0||!catalog::valid(index)||!accepted)
+            return fail("Select a registered GGUF variant and accept its model terms first.");
+        verify_root(root_);Lock lock(root_);
+        const auto dest=catalog::installed(root_,index);
+        if(exists_entry(dest))return fail("Model entry already exists; remove it before importing.");
+        if(!source.is_absolute())return fail("Select a local absolute file path.");
+        const auto& asset=hymt::models[index-1];
+        Fd input(::open(source.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
+        struct stat st{};
+        if(::fstat(input.fd,&st)!=0||!S_ISREG(st.st_mode)||fd_size(input.fd)!=asset.size)
+            return fail("Selected file does not match the registered GGUF size.");
+        if(fs::space(dest.parent_path()).available<asset.size)return fail("Not enough disk space to import the model.");
+        auto pattern=(dest.parent_path()/".uft-import.XXXXXX").string();
+        Fd output(::mkstemp(pattern.data()));
+        struct Cleanup {const std::string& name;~Cleanup(){::unlink(name.c_str());}} cleanup{pattern};
+        private_regular(output.fd);
+        std::unique_ptr<GChecksum,decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256),g_checksum_free);
+        if(!hash)throw std::runtime_error("Cannot initialize SHA-256.");
+        std::array<guchar,128*1024> buffer{};
+        std::uintmax_t done=0;
+        while(done<asset.size){
+            check(stop);
+            const auto count=::read(input.fd,buffer.data(),std::min<std::uintmax_t>(buffer.size(),asset.size-done));
+            if(count<0&&errno==EINTR)continue;
+            if(count<=0)throw std::runtime_error("Local file changed or could not be read.");
+            g_checksum_update(hash.get(),buffer.data(),count);
+            for(std::size_t pos=0;pos<static_cast<std::size_t>(count);){
+                const auto n=::write(output.fd,buffer.data()+pos,static_cast<std::size_t>(count)-pos);
+                if(n<0&&errno==EINTR)continue;
+                if(n<=0)throw std::runtime_error("Cannot write import staging file.");
+                pos+=static_cast<std::size_t>(n);
+            }
+            done+=static_cast<std::uintmax_t>(count);
+            if(progress)progress(static_cast<double>(done)/asset.size);
+        }
+        if(fd_size(input.fd)!=asset.size||asset.sha256!=g_checksum_get_string(hash.get()))
+            return fail("Selected file failed the registered SHA-256 integrity check.");
+        if(::fsync(output.fd)!=0)throw std::runtime_error("Cannot sync imported file.");
+        check(stop);publish(pattern,dest);
+        return ok("Local GGUF imported and verified. Original file was not changed.");
     });
 }
 Result ModelManager::remove(size_t index,std::stop_token stop) const {

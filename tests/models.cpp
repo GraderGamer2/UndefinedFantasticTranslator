@@ -31,6 +31,11 @@ int main(){
         check(!manager.remove(1,{}).error.empty());
         check(std::filesystem::exists(outside));
         std::filesystem::remove(p);
+        check(!manager.import_gguf(1,outside,false,{},{}).error.empty());
+        check(!manager.import_gguf(0,outside,true,{},{}).error.empty());
+        check(!manager.import_gguf(1,outside,true,{},{}).error.empty());
+        check(!std::filesystem::exists(p));
+        check(manager.import_gguf(1,outside,true,stop.get_token(),{}).cancelled);
         const auto partial=p.parent_path()/("."+p.filename().string()+".partial");
         std::filesystem::create_symlink(outside,partial);
         check(!manager.download(1,true,{},{}).error.empty());

@@ -12,7 +12,8 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Verify full GUI compilation, Wayland launch, CJK/RTL/IME/clipboard, filesystem writes, and idle wakeups on Debian 13.
 - [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
 - [ ] Wire granular progress reporting and test lifecycle on Wayland.
-- [ ] Add persistent settings, model selectors, status and explicit startup error handling.
+- [x] Explicit private preferences save/load, validated format, atomic replacement, safe defaults; standalone settings tests passed and exact source hashes verified, integrated verification pending.
+- [ ] Improve startup error handling and GUI usability; GPU offload remains session-only.
 - [x] Session-local CPU threads and model retention controls compiled in build #4; target UI behavior pending. Added LLM quant and offload controls, build #6 compiled; target UI behavior pending.
 
 ## Phase 2 — NMT
@@ -32,7 +33,9 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 ## Phase 4 — Model management
 - [x] Native preview search with exact repository allowlist, pinned catalog, approximate sizes and license information; live test pending.
 - [x] Native resumable/cancellable HTTPS download, private staging, bounded writes, SHA-256, no-replace publish, installed verification and confirmed deletion; build #6 compiled and passed offline regressions; live verification pending.
-- [ ] Native local file-picker import, full language filtering, paginated search, network/resume regression and on-device UX tests.
+- [x] Native local GGUF picker and cancellable streaming verified import; offline negative tests added, CI and real import pending.
+- [x] Model-specific language coverage and selected-pair compatibility indicators in source.
+- [ ] Full language filtering, paginated search, network/resume regression and on-device UX tests.
 - [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
 ## Phase 5 — Hybrid
@@ -44,10 +47,10 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 ## Phase 6 — Evaluation
 - [x] Document FLORES+ aligned evaluation protocol and multilingual directions; five project-authored smoke rows only.
 - [ ] Acquire pinned external reference data with attribution, verify alignment and run substantive multilingual benchmarks.
-- [x] Native corpus Unicode chrF2 metric, local regression tests and offline benchmark CLI; integrated CI pending.
+- [x] Native corpus Unicode chrF2 metric, local regression tests and offline benchmark CLI; build #8 passed native benchmark smoke; substantive dataset verification pending.
 - [ ] Cross-check metric against SacreBLEU, BLEU/COMET/human error assessment, broader regression fixtures for ambiguity, idioms, long text, terminology, names, numbers and formatting.
 - [x] Benchmark supports all three modes, paired candidate scores, partial-coverage warnings and request latency/process peak RSS.
-- [ ] Run and compare measured NMT, LLM and hybrid on real aligned references and target hardware. No fabricated confidence scores or benchmarks.
+- [ ] Run and compare measured NMT, LLM and hybrid on real aligned references and target hardware. No fabricated confidence scores or benchmarks. Build #8 illustrative NLLB en→id smoke: 5/5 rows, chrF2 83.613, zero structural flags, median 338.386 ms, peak RSS 740408 KiB on CI with 2 threads.
 
 ## Phase 7 — Performance and privacy
 - [ ] Measure CPU/GPU use, bandwidth, memory pressure, model retention, cancellation and true idle on Ryzen 7735HS/Radeon 680M.
