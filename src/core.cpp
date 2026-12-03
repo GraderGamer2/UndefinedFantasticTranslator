@@ -120,6 +120,7 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
             resolved.source=detected.language;
             auto result=translate(resolved,stop,progress);
             if(!result.cancelled&&result.error.empty()){
+                result.resolved_source=detected.language;
                 result.warnings.insert(result.warnings.begin(),"Automatically detected source: "+detected.language+". Verify the language if the translation appears incorrect.");
             }
             return stop.stop_requested()?cancelled():std::move(result);

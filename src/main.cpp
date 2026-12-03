@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "detection.hpp"
 #include "instance_lock.hpp"
 #include <cstdio>
 #include <string_view>
@@ -37,7 +38,6 @@ constexpr const char* modes[] = {"NMT only", "LLM only (preview)", "Hybrid (prev
 #else
 constexpr const char* modes[] = {"NMT only (pending)", "LLM only (preview)", "Hybrid (unavailable)", nullptr};
 #endif
-constexpr const char* quants[] = {"Q4_K_M", "Q6_K", "Q8_0", nullptr};
 #else
 constexpr const char* modes[] = {"NMT only", "LLM only (pending)", "Hybrid (pending)", nullptr};
 #endif
@@ -62,6 +62,7 @@ struct Ui {
     GtkLabel* status{};
     GtkWindow* window{};
     GtkWidget* translate_button{};
+    GtkWidget* swap_button{};
     GtkWidget* cancel_button{};
     GtkWidget* controls{};
     GtkWidget* source_view{};
@@ -70,7 +71,16 @@ struct Ui {
     GtkSpinButton* cpu_threads{};
     GtkCheckButton* retain_model{};
     GtkWidget* model_controls{};
-    GtkDropDown* model_choice{};
+    GtkWindow* model_window{};
+    GtkWidget* model_open_button{};
+    GtkWidget* model_download_button{};
+    GtkWidget* model_cancel_button{};
+    GtkWidget* model_close_button{};
+    GtkLabel* active_models{};
+    GtkListBox* model_choice{};
+    GtkLabel* selected_license{};
+    GtkLabel* selected_installation{};
+    GtkWidget* model_details{};
     GtkCheckButton* model_license{};
     GtkCheckButton* remove_confirm{};
     GtkEntry* search{};
@@ -82,7 +92,9 @@ struct Ui {
 #ifdef UFT_HAVE_MODELS
     uft::ModelManager manager;
     uft::catalog::VisibleModels visible_models=uft::catalog::matching(uft::catalog::Family::all,false,"","");
-    GtkDropDown* model_family{};
+    uft::catalog::Family model_family=uft::catalog::Family::nmt;
+    GtkToggleButton* nmt_tab{};
+    GtkToggleButton* llm_tab{};
     GtkCheckButton* model_pair_only{};
     GtkEntry* catalog_query{};
     bool rebuilding_catalog=false;
@@ -90,8 +102,14 @@ struct Ui {
     bool busy = false;
     bool closing = false;
     bool cancel_requested = false;
-    GtkDropDown* quant{};
-    GtkDropDown* nmt_choice{};
+    unsigned quant=0;
+    unsigned nmt_choice=0;
+#ifndef UFT_HAVE_MODELS
+    GtkDropDown* manual_nmt_choice{};
+    GtkDropDown* manual_quant{};
+#endif
+    unsigned last_explicit_source=1;
+    std::string resolved_source;
     GtkSpinButton* gpu_layers{};
     std::unique_ptr<uft::Engine> engine;
     std::unique_ptr<uft::Engine> llm;
@@ -116,6 +134,10 @@ struct Ui {
 #endif
         ), controller(engine.get(), llm.get()), worker(controller) { (void)root; }
 };
+#ifdef UFT_HAVE_MODELS
+void update_model_details(Ui&);
+void update_active_models(Ui&);
+#endif
 void busy_state(Ui& u, bool busy) {
     u.busy = busy;
     gtk_widget_set_sensitive(u.translate_button, !busy);
@@ -126,6 +148,9 @@ void busy_state(Ui& u, bool busy) {
     gtk_widget_set_sensitive(u.source_view, !busy);
     gtk_widget_set_sensitive(u.glossary_controls, !busy);
     if (u.model_controls) gtk_widget_set_sensitive(u.model_controls, !busy);
+    if (u.model_cancel_button) gtk_widget_set_sensitive(u.model_cancel_button,busy);
+    if (u.model_close_button) gtk_widget_set_sensitive(u.model_close_button,!busy);
+    if (u.model_open_button) gtk_widget_set_sensitive(u.model_open_button,!busy);
 }
 void reset_candidates(Ui& u) {
     gtk_text_buffer_set_text(u.alternative, "", -1);
@@ -135,6 +160,7 @@ void reset_candidates(Ui& u) {
     gtk_label_set_text(u.checks_label,"");
 }
 void invalidate_result(Ui& u){
+    u.resolved_source.clear();
     if(gtk_text_buffer_get_char_count(u.output)==0&&gtk_text_buffer_get_char_count(u.alternative)==0)return;
     gtk_text_buffer_set_text(u.output,"",-1);
     reset_candidates(u);
@@ -161,6 +187,9 @@ gboolean deliver(gpointer data) {
                 !d.result.error.empty() ? d.result.error.c_str() : "Resident model weights released. Next translation loads the model again.");
         }
         else if (d.model) {
+#ifdef UFT_HAVE_MODELS
+            update_model_details(*u);
+#endif
             gtk_label_set_text(u->model_status, d.result.cancelled ? "Cancelled." :
                 !d.result.error.empty() ? d.result.error.c_str() : d.result.text.c_str());
             gtk_label_set_text(u->status, "Ready.");
@@ -168,6 +197,7 @@ gboolean deliver(gpointer data) {
         else if (u->cancel_requested || d.result.cancelled) gtk_label_set_text(u->status, "Cancelled.");
         else if (!d.result.error.empty()) gtk_label_set_text(u->status, d.result.error.c_str());
         else {
+            u->resolved_source=d.result.resolved_source;
             gtk_text_buffer_set_text(u->output, d.result.text.c_str(), -1);
             const auto primary = d.result.primary_engine.empty() ? std::string("Translation") : d.result.primary_engine + " — displayed candidate";
             gtk_label_set_text(u->primary_label,primary.c_str());
@@ -193,10 +223,13 @@ void cancel(GtkButton*, gpointer data) {
     u.cancel_requested = true;
     u.worker.cancel();
     gtk_widget_set_sensitive(u.cancel_button, FALSE);
+    if(u.model_cancel_button)gtk_widget_set_sensitive(u.model_cancel_button,FALSE);
+    if(u.model_operation&&u.model_status)gtk_label_set_text(u.model_status,"Cancelling after the current operation...");
     gtk_label_set_text(u.status, "Cancelling after the current model operation...");
 }
 gboolean close_request(GtkWindow*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
+    if(u.chooser_open)return TRUE;
     if (!u.busy) return FALSE;
     u.closing = true;
     cancel(nullptr, &u);
@@ -240,8 +273,7 @@ void save_preferences(GtkButton*, gpointer data) {
         s.source=gtk_drop_down_get_selected(u.from);s.target=gtk_drop_down_get_selected(u.to);
         s.mode=gtk_drop_down_get_selected(u.mode);s.threads=gtk_spin_button_get_value_as_int(u.cpu_threads);
         s.retain=gtk_check_button_get_active(u.retain_model);
-        if(u.quant)s.quant=gtk_drop_down_get_selected(u.quant);
-        if(u.nmt_choice)s.nmt_model=gtk_drop_down_get_selected(u.nmt_choice);
+        s.quant=u.quant;s.nmt_model=u.nmt_choice;
         uft::save_settings(u.root,s);
         gtk_label_set_text(u.status,"Preferences saved. GPU offload resets to CPU at startup.");
     } catch(const std::exception& e){gtk_label_set_text(u.status,e.what());}
@@ -302,10 +334,10 @@ void translate(GtkButton*, gpointer data) {
     request.mode = static_cast<uft::Mode>(mode);
     request.resources.cpu_threads = static_cast<unsigned>(gtk_spin_button_get_value_as_int(u.cpu_threads));
     request.resources.retain_model = gtk_check_button_get_active(u.retain_model);
-    if(u.nmt_choice&&gtk_drop_down_get_selected(u.nmt_choice)==1)request.resources.nmt_model=uft::NmtModel::marian_en_id;
+    if(u.nmt_choice==1)request.resources.nmt_model=uft::NmtModel::marian_en_id;
 #ifdef UFT_HAVE_LLM
     if (request.mode == uft::Mode::llm || request.mode == uft::Mode::hybrid) {
-        const auto index = gtk_drop_down_get_selected(u.quant);
+        const auto index = u.quant;
         if (index >= uft::hymt::models.size()) {
             gtk_label_set_text(u.status, "Select a registered GGUF quantization.");
             return;
@@ -355,6 +387,7 @@ void translate(GtkButton*, gpointer data) {
         gtk_label_set_text(u.status, "A translation is already running.");
         return;
     }
+    u.resolved_source.clear();
     gtk_text_buffer_set_text(u.output, "", -1);
     reset_candidates(u);
     busy_state(u, true);
@@ -369,7 +402,10 @@ struct ModelProgress {
     ~ModelProgress(){g_weak_ref_clear(&window);}
 };
 std::size_t selected_model(const Ui& u){
-    return u.visible_models.at(gtk_drop_down_get_selected(u.model_choice));
+    if(!u.model_choice)return uft::catalog::no_model;
+    auto* row=gtk_list_box_get_selected_row(u.model_choice);
+    if(!row)return uft::catalog::no_model;
+    return u.visible_models.at(static_cast<std::size_t>(gtk_list_box_row_get_index(row)));
 }
 enum class ModelAction { search, inspect, download, remove, import_gguf, import_directory };
 void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
@@ -438,29 +474,68 @@ void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
     gtk_label_set_text(u.model_status,"Working...");
     gtk_label_set_text(u.status,"Model operation in progress. Cancel is available.");
 }
-void model_coverage(Ui& u) {
-    const auto index=selected_model(u);
-    const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
-    const std::string prefix=std::to_string(u.visible_models.count)+" registered model variants match. ";
-    if(!uft::catalog::valid(index)){
-        gtk_label_set_text(u.model_coverage,(prefix+"Select a model, or broaden the filters.").c_str());return;
+// Presence is only a quick local hint; verified status requires SHA-256.
+std::string installation_hint(const Ui& u,std::size_t index){
+    std::error_code ec;
+    const auto entry=std::filesystem::symlink_status(uft::catalog::installed(u.root,index),ec);
+    if(entry.type()==std::filesystem::file_type::not_found)return "Not installed — download or import below.";
+    if(ec)return "Cannot inspect model path; use Verify installed.";
+    const bool expected=uft::catalog::directory_model(index)?std::filesystem::is_directory(entry):std::filesystem::is_regular_file(entry);
+    return expected?"Local entry present — use Verify installed to check integrity.":"Unexpected local entry — use Verify installed.";
+}
+void update_active_models(Ui& u){
+    if(!u.active_models)return;
+    const auto mode=gtk_drop_down_get_selected(u.mode);
+    std::string label;
+    if(mode!=1)label=std::string("NMT: ")+(u.nmt_choice==1?"OPUS-MT EN → ID":"NLLB-200 INT8");
+    if(mode!=0){
+        if(!label.empty())label+="  |  ";
+        label+="LLM: HY-MT ";
+        label+=uft::hymt::models[std::min<std::size_t>(u.quant,uft::hymt::models.size()-1)].quant;
     }
+    gtk_label_set_text(u.active_models,label.c_str());
+}
+void update_model_details(Ui& u){
+    if(!u.model_choice)return;
+    const auto index=selected_model(u);
+    const bool valid=uft::catalog::valid(index);
+    gtk_widget_set_sensitive(u.model_details,valid);
+    if(!valid){
+        gtk_label_set_text(u.model_coverage,"No model selected. Select a model from the list.");
+        gtk_label_set_text(u.selected_installation,"");
+        gtk_label_set_text(u.selected_license,"");
+        return;
+    }
+    const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
     const bool supported=from<language_count&&to<language_count-1&&
         uft::catalog::supports_pair(index,language_codes[from],language_codes[to+1]);
     std::string info=index==0?
-        "NLLB: English, Indonesian, Japanese, German, Norwegian (both), Chinese, Korean, Arabic, French, Spanish.":
-        index==uft::catalog::marian_index?"OPUS-MT: English to Indonesian only; experimental.":
-        "HY-MT: English, Indonesian, Japanese, German, Chinese, Korean, Arabic, French, Spanish. Norwegian unsupported.";
-    info+=supported?(from==0?" Possible source support; automatic detection must confirm.":" Selected pair supported."):
-        " Selected pair unsupported.";
-    gtk_label_set_text(u.model_coverage,(prefix+info).c_str());
+        "General multilingual NMT. Supports all eleven languages in this app. Recommended first test.":
+        index==uft::catalog::marian_index?"Compact NMT model. English → Indonesian only.":
+        "Translation-specialized LLM. Norwegian is not supported. CPU first; Vulkan is experimental.";
+    info+=supported?(from==0?" Possible source support; automatic detection must confirm.":" Current pair supported."):
+        " Current pair unsupported (you can still install this model).";
+    gtk_label_set_text(u.model_coverage,info.c_str());
+    gtk_label_set_text(u.selected_installation,installation_hint(u,index).c_str());
+    const char* links=index==0?
+        "<a href=\"https://huggingface.co/facebook/nllb-200-distilled-600M\">NLLB terms (CC BY-NC 4.0)</a> · <a href=\"https://huggingface.co/osa911/nllb-200-distilled-600M-ct2-int8\">Model files</a>":
+        index==uft::catalog::marian_index?
+        "<a href=\"https://huggingface.co/manancode/opus-mt-en-id-ctranslate2-android\">OPUS-MT conversion terms / files</a> · <a href=\"https://huggingface.co/Helsinki-NLP/opus-mt-en-id\">Original terms</a>":
+        "<a href=\"https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt\">HY-MT license (excludes EU, UK, South Korea)</a> · <a href=\"https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF\">Model files</a>";
+    gtk_label_set_markup(u.selected_license,links);
 }
-void refresh_catalog(Ui& u){
+void model_selection_changed(Ui& u){
     if(u.rebuilding_catalog)return;
+    gtk_check_button_set_active(u.model_license,FALSE);
+    gtk_check_button_set_active(u.remove_confirm,FALSE);
+    update_model_details(u);
+    gtk_label_set_text(u.model_status,"Select the model, review its terms, then Download / resume. No search required.");
+}
+void refresh_catalog(Ui& u,bool choose_first=false){
+    if(!u.model_choice||u.rebuilding_catalog)return;
     const auto old=selected_model(u);
     const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
-    const auto family=static_cast<uft::catalog::Family>(gtk_drop_down_get_selected(u.model_family));
-    const auto next=uft::catalog::matching(family,gtk_check_button_get_active(u.model_pair_only),
+    const auto next=uft::catalog::matching(u.model_family,gtk_check_button_get_active(u.model_pair_only),
         from<language_count?language_codes[from]:"",
         to<language_count-1?language_codes[to+1]:"",
         gtk_editable_get_text(GTK_EDITABLE(u.catalog_query)));
@@ -468,19 +543,36 @@ void refresh_catalog(Ui& u){
     for(std::size_t i=0;identical&&i<next.count;++i)identical=next.at(i)==u.visible_models.at(i);
     if(!identical){
         u.rebuilding_catalog=true;
-        auto* rows=gtk_string_list_new(nullptr);
-        for(std::size_t i=0;i<next.count;++i)gtk_string_list_append(rows,uft::catalog::labels[next.at(i)]);
+        // gtk_list_box_remove_all was introduced after GTK 4.10.
+        while(auto* row=gtk_list_box_get_row_at_index(u.model_choice,0))gtk_list_box_remove(u.model_choice,GTK_WIDGET(row));
         u.visible_models=next;
-        gtk_drop_down_set_model(u.model_choice,G_LIST_MODEL(rows));
-        g_object_unref(rows);
-        const auto pos=next.position(old);
-        gtk_drop_down_set_selected(u.model_choice,pos==uft::catalog::no_model?GTK_INVALID_LIST_POSITION:static_cast<guint>(pos));
+        for(std::size_t i=0;i<next.count;++i){
+            const auto index=next.at(i);
+            auto* line=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);
+            gtk_widget_set_margin_start(line,12);gtk_widget_set_margin_end(line,12);
+            gtk_widget_set_margin_top(line,10);gtk_widget_set_margin_bottom(line,10);
+            auto* name=gtk_label_new(uft::catalog::labels[index]);
+            gtk_label_set_xalign(GTK_LABEL(name),0);gtk_label_set_wrap(GTK_LABEL(name),TRUE);
+            gtk_widget_add_css_class(name,"heading");
+            gtk_box_append(GTK_BOX(line),name);
+            const char* description=index==0?"Multilingual · recommended first test":
+                index==uft::catalog::marian_index?"English → Indonesian · compact model":
+                index==1?"Smaller GGUF · recommended first LLM test":index==2?"Larger GGUF · more memory":"Largest registered GGUF · more memory";
+            auto* caption=gtk_label_new(description);
+            gtk_label_set_xalign(GTK_LABEL(caption),0);gtk_widget_add_css_class(caption,"dim-label");
+            gtk_box_append(GTK_BOX(line),caption);
+            gtk_list_box_append(u.model_choice,line);
+        }
+        auto pos=next.position(old);
+        if(pos==uft::catalog::no_model&&choose_first&&next.count)pos=0;
+        gtk_list_box_select_row(u.model_choice,pos==uft::catalog::no_model?nullptr:gtk_list_box_get_row_at_index(u.model_choice,static_cast<int>(pos)));
         u.rebuilding_catalog=false;
-        gtk_check_button_set_active(u.model_license,FALSE);
-        gtk_check_button_set_active(u.remove_confirm,FALSE);
-        if(u.model_status)gtk_label_set_text(u.model_status,"Catalog changed. Verify the selected model to check installation status.");
+        model_selection_changed(u);
+    }else{
+        if(choose_first&&selected_model(u)==uft::catalog::no_model&&next.count)
+            gtk_list_box_select_row(u.model_choice,gtk_list_box_get_row_at_index(u.model_choice,0));
+        update_model_details(u);
     }
-    model_coverage(u);
 }
 void use_selected_model(GtkButton*,gpointer data){
     auto& u=*static_cast<Ui*>(data);
@@ -491,22 +583,27 @@ void use_selected_model(GtkButton*,gpointer data){
        !uft::catalog::supports_pair(index,language_codes[from],language_codes[to+1])){
         gtk_label_set_text(u.model_status,"Select a registered model compatible with the current languages.");return;
     }
+    const auto mode=gtk_drop_down_get_selected(u.mode);
     if(uft::catalog::directory_model(index)){
 #ifdef UFT_HAVE_NMT
-        gtk_drop_down_set_selected(u.nmt_choice,index==0?0:1);
-        gtk_drop_down_set_selected(u.mode,0);
+        u.nmt_choice=index==0?0:1;
+        if(mode!=2)gtk_drop_down_set_selected(u.mode,0);
 #else
         gtk_label_set_text(u.model_status,"NMT backend is not compiled in this build.");return;
 #endif
     }else{
 #ifdef UFT_HAVE_LLM
-        gtk_drop_down_set_selected(u.quant,static_cast<guint>(index-1));
-        gtk_drop_down_set_selected(u.mode,1);
+        u.quant=static_cast<unsigned>(index-1);
+        if(mode!=2)gtk_drop_down_set_selected(u.mode,1);
 #else
         gtk_label_set_text(u.model_status,"LLM backend is not compiled in this build.");return;
 #endif
     }
-    gtk_label_set_text(u.model_status,"Selected for translation. Install or verify the model separately; no download or inference started.");
+    invalidate_result(u);
+    update_active_models(u);
+    gtk_label_set_text(u.status,"Model selected for translation. Install it first if needed.");
+    gtk_label_set_text(u.model_status,"Model selected. No download or inference started.");
+    gtk_window_close(u.model_window);
 }
 void choose_local(GtkButton*,gpointer data) {
     auto& u=*static_cast<Ui*>(data);
@@ -553,8 +650,8 @@ void choose_local(GtkButton*,gpointer data) {
         if(file)g_object_unref(file);
         if(error)g_error_free(error);
     };
-    if(folder)gtk_file_dialog_select_folder(dialog,u.window,nullptr,complete,choice);
-    else gtk_file_dialog_open(dialog,u.window,nullptr,complete,choice);
+    if(folder)gtk_file_dialog_select_folder(dialog,u.model_window,nullptr,complete,choice);
+    else gtk_file_dialog_open(dialog,u.model_window,nullptr,complete,choice);
     g_object_unref(dialog);
 }
 #endif
@@ -564,25 +661,71 @@ void clear(GtkButton*, gpointer data) {
     gtk_text_buffer_set_text(u.output, "", -1);
     gtk_text_buffer_set_text(u.glossary, "", -1);
     reset_candidates(u);
-    gtk_label_set_text(u.status, "Ready. Install the selected translation model as described in README.");
+    gtk_label_set_text(u.status, "Ready. Open Models to install or select translation models.");
 }
 void swap(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
-    const auto from = gtk_drop_down_get_selected(u.from);
+    if(u.busy||u.chooser_open)return;
+    auto from = gtk_drop_down_get_selected(u.from);
     const auto to = gtk_drop_down_get_selected(u.to);
-    if (from == 0 || from >= language_count || to >= language_count - 1) {
-        gtk_label_set_text(u.status, "Choose an explicit source language before swapping.");
-        return;
+    if(from>=language_count||to>=language_count-1){
+        gtk_label_set_text(u.status,"Select valid languages first.");return;
     }
-    auto previous = read(u.output);
-    gtk_drop_down_set_selected(u.from, to + 1);
-    gtk_drop_down_set_selected(u.to, from - 1);
-    // The glossary is directional. Do not reuse old-direction terminology.
+    bool used_fallback=false;
+    if(from==0){
+        // A completed auto-detected result carries the resolved language from
+        // the controller, not a guessed or parsed warning string.
+        std::string resolved=u.resolved_source;
+        if(resolved.empty()&&gtk_text_buffer_get_char_count(u.source)!=0){
+            if(gtk_text_buffer_get_char_count(u.source)>128*1024){
+                gtk_label_set_text(u.status,"Source is too large for automatic language detection. Choose an explicit language to swap.");return;
+            }
+            const auto input=read(u.source);
+            if(input.size()>128*1024){
+                gtk_label_set_text(u.status,"Source is too large for automatic language detection. Choose an explicit language to swap.");return;
+            }
+            try{resolved=uft::detect_language(input).language;}catch(...){}
+            if(resolved.empty()){
+                gtk_label_set_text(u.status,"Source language could not be detected reliably. Choose it explicitly, then swap.");return;
+            }
+        }
+        if(!resolved.empty()){
+            for(unsigned i=1;i<language_count;++i)if(resolved==language_codes[i]){from=i;break;}
+            if(from==0){gtk_label_set_text(u.status,"Detected language is unsupported; choose an explicit source.");return;}
+        }else{
+            // No text and no detected language: return to the last explicit
+            // selection, or the default opposite language for an empty pair.
+            from=u.last_explicit_source;
+            if(from==0||from>=language_count||from==to+1)from=to==0?2:1;
+            used_fallback=true;
+        }
+    }
+    if(from==to+1){
+        gtk_label_set_text(u.status,"Source and target are the same. Choose a different language to swap.");return;
+    }
+    auto previous=read(u.output);
+    gtk_drop_down_set_selected(u.from,to+1);
+    gtk_drop_down_set_selected(u.to,from-1);
     gtk_text_buffer_set_text(u.glossary,"",-1);
-    if (!previous.empty()) gtk_text_buffer_set_text(u.source, previous.c_str(), -1);
-    gtk_text_buffer_set_text(u.output, "", -1);
+    if(!previous.empty())gtk_text_buffer_set_text(u.source,previous.c_str(),-1);
+    gtk_text_buffer_set_text(u.output,"",-1);
+    u.resolved_source.clear();
     reset_candidates(u);
-    gtk_label_set_text(u.status, "Languages swapped.");
+    // Marian is strictly one-way. Swap to the multilingual NMT adapter
+    // instead of silently keeping a model that cannot translate the pair.
+    bool changed_model=false;
+    if(u.nmt_choice==1&&gtk_drop_down_get_selected(u.mode)!=1&&!(to+1==1&&from==2)){
+        u.nmt_choice=0;changed_model=true;
+#ifdef UFT_HAVE_MODELS
+        update_active_models(u);
+#else
+        if(u.manual_nmt_choice)gtk_drop_down_set_selected(u.manual_nmt_choice,0);
+#endif
+    }
+    std::string message=used_fallback?"Languages swapped; used the last explicit/default source for the empty input.":"Languages swapped.";
+    if(previous.empty()&&!used_fallback)message+=" No translated text to move; original input kept.";
+    if(changed_model)message+=" NMT changed to NLLB for the reversed pair; install it in Models if needed.";
+    gtk_label_set_text(u.status,message.c_str());
 }
 void copy(GtkButton* button, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
@@ -626,6 +769,147 @@ GtkWidget* button(GtkWidget* box, const char* label, GCallback callback, Ui* u) 
     gtk_box_append(GTK_BOX(box), b);
     return b;
 }
+#ifdef UFT_HAVE_MODELS
+GtkLabel* detail_label(GtkWidget* parent,const char* text){
+    auto* label=GTK_LABEL(gtk_label_new(text));
+    gtk_label_set_xalign(label,0);gtk_label_set_wrap(label,TRUE);
+    gtk_box_append(GTK_BOX(parent),GTK_WIDGET(label));
+    return label;
+}
+gboolean close_model_window(GtkWindow*,gpointer data){
+    auto& u=*static_cast<Ui*>(data);
+    if(u.busy||u.chooser_open)return TRUE;
+    gtk_check_button_set_active(u.model_license,FALSE);
+    gtk_check_button_set_active(u.remove_confirm,FALSE);
+    gtk_widget_set_visible(GTK_WIDGET(u.model_window),FALSE);
+    gtk_window_present(u.window);
+    return TRUE;
+}
+void open_models(GtkButton*,gpointer data){
+    auto& u=*static_cast<Ui*>(data);
+    if(u.busy||u.chooser_open)return;
+    if(u.model_window){
+        refresh_catalog(u,true);
+        gtk_window_present(u.model_window);
+        return;
+    }
+    // Lazily create one transient window. Keep the main UI and worker alive;
+    // hiding it does not destroy widgets needed by in-flight operations.
+    u.model_window=GTK_WINDOW(gtk_window_new());
+    gtk_window_set_title(u.model_window,"Translation models");
+    gtk_window_set_default_size(u.model_window,680,650);
+    gtk_window_set_transient_for(u.model_window,u.window);
+    gtk_window_set_destroy_with_parent(u.model_window,TRUE);
+    gtk_window_set_modal(u.model_window,TRUE);
+    g_signal_connect(u.model_window,"close-request",G_CALLBACK(close_model_window),&u);
+    auto* outer=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
+    gtk_widget_set_margin_top(outer,16);gtk_widget_set_margin_bottom(outer,16);
+    gtk_widget_set_margin_start(outer,16);gtk_widget_set_margin_end(outer,16);
+    gtk_window_set_child(u.model_window,outer);
+    auto* scroll=gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_vexpand(scroll,TRUE);
+    gtk_box_append(GTK_BOX(outer),scroll);
+    auto* models=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
+    u.model_controls=models;
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),models);
+    auto* heading=detail_label(models,"Install or choose a translation model");
+    gtk_widget_add_css_class(GTK_WIDGET(heading),"title-2");
+    detail_label(models,"Models below are registered and verified by exact file hashes. Select a model, review its terms and download it directly. Search is optional.");
+    auto* tabs=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+    gtk_box_append(GTK_BOX(models),tabs);
+    u.nmt_tab=GTK_TOGGLE_BUTTON(gtk_toggle_button_new_with_label("NMT · neural translation"));
+    u.llm_tab=GTK_TOGGLE_BUTTON(gtk_toggle_button_new_with_label("LLM · translation language models"));
+    gtk_toggle_button_set_group(u.llm_tab,u.nmt_tab);
+    for(auto* tab:{u.nmt_tab,u.llm_tab}){
+        gtk_widget_set_hexpand(GTK_WIDGET(tab),TRUE);
+        gtk_box_append(GTK_BOX(tabs),GTK_WIDGET(tab));
+    }
+    u.model_family=gtk_drop_down_get_selected(u.mode)==1?uft::catalog::Family::llm:uft::catalog::Family::nmt;
+    gtk_toggle_button_set_active(u.model_family==uft::catalog::Family::llm?u.llm_tab:u.nmt_tab,TRUE);
+    u.model_choice=GTK_LIST_BOX(gtk_list_box_new());
+    gtk_list_box_set_selection_mode(u.model_choice,GTK_SELECTION_SINGLE);
+    gtk_list_box_set_activate_on_single_click(u.model_choice,TRUE);
+    gtk_widget_add_css_class(GTK_WIDGET(u.model_choice),"boxed-list");
+    gtk_list_box_set_placeholder(u.model_choice,gtk_label_new("No registered models match these filters."));
+    gtk_box_append(GTK_BOX(models),GTK_WIDGET(u.model_choice));
+    auto* details=gtk_box_new(GTK_ORIENTATION_VERTICAL,9);
+    u.model_details=details;
+    gtk_box_append(GTK_BOX(models),details);
+    u.model_coverage=detail_label(details,"");
+    u.selected_installation=detail_label(details,"");
+    gtk_widget_add_css_class(GTK_WIDGET(u.selected_installation),"heading");
+    u.selected_license=detail_label(details,"");
+    u.model_license=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("I accept the selected model's terms and am eligible to use it."));
+    gtk_box_append(GTK_BOX(details),GTK_WIDGET(u.model_license));
+    u.model_download_button=button(details,"Download / resume selected model",G_CALLBACK(+[](GtkButton*,gpointer p){
+        model_action(*static_cast<Ui*>(p),ModelAction::download);
+    }),&u);
+    gtk_widget_add_css_class(u.model_download_button,"suggested-action");
+    auto* manage=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(details),manage);
+    button(manage,"Import local model",G_CALLBACK(choose_local),&u);
+    button(manage,"Verify installed",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::inspect);}),&u);
+    auto* use=button(details,"Use selected model for translation",G_CALLBACK(use_selected_model),&u);
+    gtk_widget_add_css_class(use,"suggested-action");
+    auto* advanced=gtk_expander_new("Advanced: filters, Hugging Face search and removal");
+    gtk_box_append(GTK_BOX(models),advanced);
+    auto* extra=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
+    gtk_expander_set_child(GTK_EXPANDER(advanced),extra);
+    u.catalog_query=GTK_ENTRY(gtk_entry_new());
+    gtk_entry_set_placeholder_text(u.catalog_query,"Filter this tab (offline)");
+    gtk_entry_set_max_length(u.catalog_query,128);
+    gtk_box_append(GTK_BOX(extra),GTK_WIDGET(u.catalog_query));
+    u.model_pair_only=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Show only models for the current language pair"));
+    gtk_box_append(GTK_BOX(extra),GTK_WIDGET(u.model_pair_only));
+    detail_label(extra,"Online search only checks public repository matches; install from the registered list above.");
+    auto* search_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(extra),search_row);
+    u.search=GTK_ENTRY(gtk_entry_new());
+    gtk_entry_set_placeholder_text(u.search,"Search Hugging Face (optional)");
+    gtk_entry_set_max_length(u.search,128);
+    gtk_widget_set_hexpand(GTK_WIDGET(u.search),TRUE);
+    gtk_box_append(GTK_BOX(search_row),GTK_WIDGET(u.search));
+    button(search_row,"Search",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::search);}),&u);
+    auto* removal=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(extra),removal);
+    u.remove_confirm=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Confirm removal of selected model"));
+    gtk_box_append(GTK_BOX(removal),GTK_WIDGET(u.remove_confirm));
+    auto* remove=button(removal,"Remove",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::remove);}),&u);
+    gtk_widget_add_css_class(remove,"destructive-action");
+    // Status and cancel remain visible even when content is disabled.
+    u.model_status=detail_label(outer,"No network request until Search or Download is clicked.");
+    gtk_label_set_selectable(u.model_status,TRUE);
+    auto* footer=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(outer),footer);
+    u.model_cancel_button=button(footer,"Cancel operation",G_CALLBACK(cancel),&u);
+    gtk_widget_set_sensitive(u.model_cancel_button,FALSE);
+    u.model_close_button=button(footer,"Close",G_CALLBACK(+[](GtkButton*,gpointer p){
+        auto& state=*static_cast<Ui*>(p);gtk_window_close(state.model_window);
+    }),&u);
+    g_signal_connect(u.model_choice,"row-selected",G_CALLBACK(+[](GtkListBox*,GtkListBoxRow*,gpointer p){
+        model_selection_changed(*static_cast<Ui*>(p));
+    }),&u);
+    for(auto* tab:{u.nmt_tab,u.llm_tab})g_signal_connect(tab,"toggled",G_CALLBACK(+[](GtkToggleButton* tab,gpointer p){
+        auto& state=*static_cast<Ui*>(p);
+        if(!gtk_toggle_button_get_active(tab))return;
+        state.model_family=tab==state.nmt_tab?uft::catalog::Family::nmt:uft::catalog::Family::llm;
+        // Filters are tab-local; do not leave a hidden query from the other family.
+        state.rebuilding_catalog=true;
+        gtk_editable_set_text(GTK_EDITABLE(state.catalog_query),"");
+        state.rebuilding_catalog=false;
+        refresh_catalog(state,true);
+    }),&u);
+    g_signal_connect(u.catalog_query,"changed",G_CALLBACK(+[](GtkEditable*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),&u);
+    g_signal_connect(u.model_pair_only,"toggled",G_CALLBACK(+[](GtkCheckButton*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),&u);
+    refresh_catalog(u,true);
+    const auto active=u.model_family==uft::catalog::Family::nmt?
+        (u.nmt_choice==1?uft::catalog::marian_index:std::size_t{0}):static_cast<std::size_t>(u.quant+1);
+    const auto pos=u.visible_models.position(active);
+    if(pos!=uft::catalog::no_model)gtk_list_box_select_row(u.model_choice,gtk_list_box_get_row_at_index(u.model_choice,static_cast<int>(pos)));
+    gtk_window_present(u.model_window);
+}
+#endif
 void activate(GtkApplication* app, gpointer data) {
     if (auto* settings = gtk_settings_get_default())
         g_object_set(settings, "gtk-enable-animations", FALSE, "gtk-cursor-blink", FALSE, nullptr);
@@ -666,7 +950,7 @@ void activate(GtkApplication* app, gpointer data) {
     u->from = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(language_names));
     gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->from));
     gtk_drop_down_set_selected(u->from, 1);
-    button(controls, "Swap", G_CALLBACK(swap), u);
+    u->swap_button=button(controls, "Swap", G_CALLBACK(swap), u);
     gtk_box_append(GTK_BOX(controls), gtk_label_new("To"));
     u->to = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(language_names + 1));
     gtk_box_append(GTK_BOX(controls), GTK_WIDGET(u->to));
@@ -685,101 +969,46 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_check_button_set_active(u->retain_model, TRUE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(u->retain_model), "Uncheck to unload the model when the next translation finishes, reducing idle memory usage.");
     gtk_box_append(GTK_BOX(resource_row), GTK_WIDGET(u->retain_model));
-#ifdef UFT_HAVE_NMT
-    auto* nmt_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    gtk_box_append(GTK_BOX(controls_group),nmt_row);
-    gtk_box_append(GTK_BOX(nmt_row),gtk_label_new("NMT model"));
-    const char* nmt_labels[]={"NLLB-200 INT8 (default)","OPUS-MT EN → ID INT8 (experimental)",nullptr};
-    u->nmt_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(nmt_labels));
-    gtk_box_append(GTK_BOX(nmt_row),GTK_WIDGET(u->nmt_choice));
-    gtk_widget_set_tooltip_text(GTK_WIDGET(u->nmt_choice),"OPUS-MT supports English to Indonesian only. Save preferences to retain the selected model.");
-#endif
 #ifdef UFT_HAVE_LLM
-    auto* llm_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_box_append(GTK_BOX(controls_group), llm_controls);
-    gtk_box_append(GTK_BOX(llm_controls), gtk_label_new("HY-MT GGUF"));
-    u->quant = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(quants));
-    gtk_box_append(GTK_BOX(llm_controls), GTK_WIDGET(u->quant));
-    gtk_box_append(GTK_BOX(llm_controls), gtk_label_new("GPU layers (LLM)"));
-    u->gpu_layers = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 16, 1));
-    gtk_spin_button_set_numeric(u->gpu_layers, TRUE);
-    gtk_widget_set_tooltip_text(GTK_WIDGET(u->gpu_layers), "0 = CPU (default). Vulkan0 offload is experimental; increase cautiously.");
-    gtk_box_append(GTK_BOX(llm_controls), GTK_WIDGET(u->gpu_layers));
-    gtk_box_append(GTK_BOX(llm_controls), gtk_label_new("HY-MT: territorial license; see README"));
-    g_signal_connect(u->mode, "notify::selected", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer p) {
-        auto* state = static_cast<Ui*>(p);
-        const auto selected = gtk_drop_down_get_selected(state->mode);
-        const bool llm_mode = selected == 1 || selected == 2;
-        gtk_widget_set_sensitive(GTK_WIDGET(state->quant), llm_mode);
-        gtk_widget_set_sensitive(GTK_WIDGET(state->gpu_layers), llm_mode);
-    }), u);
-    gtk_widget_set_sensitive(GTK_WIDGET(u->quant), FALSE);
-    gtk_widget_set_sensitive(GTK_WIDGET(u->gpu_layers), FALSE);
+    gtk_box_append(GTK_BOX(resource_row),gtk_label_new("GPU layers (LLM)"));
+    u->gpu_layers=GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0,16,1));
+    gtk_spin_button_set_numeric(u->gpu_layers,TRUE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(u->gpu_layers),"0 = CPU (default). Vulkan offload is experimental.");
+    gtk_box_append(GTK_BOX(resource_row),GTK_WIDGET(u->gpu_layers));
+    gtk_widget_set_sensitive(GTK_WIDGET(u->gpu_layers),FALSE);
+    g_signal_connect(u->mode,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
+        auto& state=*static_cast<Ui*>(p);
+        gtk_widget_set_sensitive(GTK_WIDGET(state.gpu_layers),gtk_drop_down_get_selected(state.mode)!=0);
+    }),u);
 #endif
 #ifdef UFT_HAVE_MODELS
-    auto* expander=gtk_expander_new("Hugging Face model manager");
-    gtk_box_append(GTK_BOX(layout),expander);
-    auto* models_box=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
-    u->model_controls=models_box;
-    gtk_expander_set_child(GTK_EXPANDER(expander),models_box);
-    auto* search_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    gtk_box_append(GTK_BOX(models_box),search_row);
-    u->search=GTK_ENTRY(gtk_entry_new());
-    gtk_entry_set_placeholder_text(u->search,"Search approved Hugging Face repositories");
-    gtk_entry_set_max_length(u->search,128);
-    gtk_widget_set_hexpand(GTK_WIDGET(u->search),TRUE);
-    gtk_box_append(GTK_BOX(search_row),GTK_WIDGET(u->search));
-    button(search_row,"Search Hugging Face",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::search);}),u);
-    auto* filters=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    gtk_box_append(GTK_BOX(models_box),filters);
-    u->catalog_query=GTK_ENTRY(gtk_entry_new());
-    gtk_entry_set_placeholder_text(u->catalog_query,"Filter registered models (offline)");
-    gtk_entry_set_max_length(u->catalog_query,128);
-    gtk_widget_set_hexpand(GTK_WIDGET(u->catalog_query),TRUE);
-    gtk_box_append(GTK_BOX(filters),GTK_WIDGET(u->catalog_query));
-    const char* families[]={"All families","NMT","LLM",nullptr};
-    u->model_family=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(families));
-    gtk_box_append(GTK_BOX(filters),GTK_WIDGET(u->model_family));
-    u->model_pair_only=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Selected languages only"));
-    gtk_box_append(GTK_BOX(filters),GTK_WIDGET(u->model_pair_only));
-    u->model_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(uft::catalog::dropdown.data()));
-    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_choice));
-    u->model_coverage=GTK_LABEL(gtk_label_new(""));
-    gtk_label_set_wrap(u->model_coverage,TRUE);gtk_label_set_xalign(u->model_coverage,0);
-    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_coverage));
-    auto* license=gtk_label_new(nullptr);
-    gtk_label_set_markup(GTK_LABEL(license),"<a href=\"https://huggingface.co/facebook/nllb-200-distilled-600M\">NLLB model terms (CC BY-NC 4.0)</a> | <a href=\"https://huggingface.co/tencent/HY-MT1.5-1.8B/blob/main/License.txt\">HY-MT license (excludes EU, UK, South Korea)</a> | <a href=\"https://huggingface.co/manancode/opus-mt-en-id-ctranslate2-android\">OPUS-MT conversion terms</a> | <a href=\"https://huggingface.co/Helsinki-NLP/opus-mt-en-id\">OPUS-MT original terms</a>");
-    gtk_label_set_wrap(GTK_LABEL(license),TRUE);
-    gtk_label_set_xalign(GTK_LABEL(license),0);
-    gtk_box_append(GTK_BOX(models_box),license);
-    u->model_license=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("I reviewed and accept the selected model license and am eligible to use it."));
-    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_license));
-    auto* model_actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    gtk_box_append(GTK_BOX(models_box),model_actions);
-    button(model_actions,"Download / resume",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::download);}),u);
-    button(model_actions,"Import local model",G_CALLBACK(choose_local),u);
-    button(model_actions,"Use selected model",G_CALLBACK(use_selected_model),u);
-    button(model_actions,"Verify installed",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::inspect);}),u);
-    u->remove_confirm=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Confirm removal"));
-    auto* removal_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    gtk_box_append(GTK_BOX(models_box),removal_row);
-    gtk_box_append(GTK_BOX(removal_row),GTK_WIDGET(u->remove_confirm));
-    button(removal_row,"Remove",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::remove);}),u);
-    g_signal_connect(u->model_choice,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
-        auto* s=static_cast<Ui*>(p);
-        if(s->rebuilding_catalog)return;
-        gtk_check_button_set_active(s->model_license,FALSE);
-        gtk_check_button_set_active(s->remove_confirm,FALSE);
-        model_coverage(*s);
-        if(s->model_status)gtk_label_set_text(s->model_status,"Selection changed. Verify the selected model to check installation status.");
-    }),u);
-    for(auto* selector:{u->from,u->to,u->model_family})g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);
-    g_signal_connect(u->catalog_query,"changed",G_CALLBACK(+[](GtkEditable*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);
-    g_signal_connect(u->model_pair_only,"toggled",G_CALLBACK(+[](GtkCheckButton*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);
-    refresh_catalog(*u);
-    u->model_status=GTK_LABEL(gtk_label_new("No network request until Search or Download is clicked."));
-    gtk_label_set_wrap(u->model_status,TRUE);gtk_label_set_xalign(u->model_status,0);
-    gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_status));
+    auto* model_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(controls_group),model_row);
+    u->model_open_button=button(model_row,"Models — download / select",G_CALLBACK(open_models),u);
+    gtk_widget_add_css_class(u->model_open_button,"suggested-action");
+    u->active_models=detail_label(model_row,"");
+    gtk_widget_set_hexpand(GTK_WIDGET(u->active_models),TRUE);
+    g_signal_connect(u->mode,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){update_active_models(*static_cast<Ui*>(p));}),u);
+#endif
+#ifndef UFT_HAVE_MODELS
+    // Custom builds without the model manager still support manually installed
+    // registered models and the existing non-content preferences.
+#ifdef UFT_HAVE_NMT
+    auto* manual_nmt=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(controls_group),manual_nmt);
+    gtk_box_append(GTK_BOX(manual_nmt),gtk_label_new("NMT model"));
+    const char* manual_nmt_labels[]={"NLLB-200 INT8","OPUS-MT EN → ID",nullptr};
+    u->manual_nmt_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(manual_nmt_labels));
+    gtk_box_append(GTK_BOX(manual_nmt),GTK_WIDGET(u->manual_nmt_choice));
+#endif
+#ifdef UFT_HAVE_LLM
+    auto* manual_llm=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(controls_group),manual_llm);
+    gtk_box_append(GTK_BOX(manual_llm),gtk_label_new("HY-MT quantization"));
+    const char* manual_quant_labels[]={"Q4_K_M","Q6_K","Q8_0",nullptr};
+    u->manual_quant=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(manual_quant_labels));
+    gtk_box_append(GTK_BOX(manual_llm),GTK_WIDGET(u->manual_quant));
+#endif
 #endif
     auto* panes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_box_set_homogeneous(GTK_BOX(panes), TRUE);
@@ -845,9 +1074,9 @@ void activate(GtkApplication* app, gpointer data) {
         const auto s=uft::load_settings(u->root);
         gtk_drop_down_set_selected(u->from,s.source);gtk_drop_down_set_selected(u->to,s.target);
         gtk_spin_button_set_value(u->cpu_threads,s.threads);gtk_check_button_set_active(u->retain_model,s.retain);
-        if(u->nmt_choice)gtk_drop_down_set_selected(u->nmt_choice,s.nmt_model);
+        u->nmt_choice=s.nmt_model;
 #ifdef UFT_HAVE_LLM
-        gtk_drop_down_set_selected(u->quant,s.quant);
+        u->quant=s.quant;
 #ifdef UFT_HAVE_NMT
         gtk_drop_down_set_selected(u->mode,s.mode);
 #else
@@ -860,8 +1089,40 @@ void activate(GtkApplication* app, gpointer data) {
     // the full source on every keystroke or scheduling a timer.
     g_signal_connect(u->source,"changed",G_CALLBACK(+[](GtkTextBuffer*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
     g_signal_connect(u->glossary,"changed",G_CALLBACK(+[](GtkTextBuffer*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
-    for(auto* selector:{u->from,u->to,u->mode,u->quant,u->nmt_choice})
-        if(selector)g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
+    for(auto* selector:{u->from,u->to,u->mode})
+        g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
+#ifndef UFT_HAVE_MODELS
+    if(u->manual_nmt_choice){
+        gtk_drop_down_set_selected(u->manual_nmt_choice,u->nmt_choice);
+        g_signal_connect(u->manual_nmt_choice,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
+            auto& state=*static_cast<Ui*>(p);
+            const auto index=gtk_drop_down_get_selected(state.manual_nmt_choice);
+            if(index<2){state.nmt_choice=index;invalidate_result(state);}
+        }),u);
+    }
+    if(u->manual_quant){
+        gtk_drop_down_set_selected(u->manual_quant,u->quant);
+        g_signal_connect(u->manual_quant,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
+            auto& state=*static_cast<Ui*>(p);
+            const auto index=gtk_drop_down_get_selected(state.manual_quant);
+            if(index<3){state.quant=index;invalidate_result(state);}
+        }),u);
+    }
+#endif
+    const auto initial_source=gtk_drop_down_get_selected(u->from);
+    if(initial_source>0&&initial_source<language_count)u->last_explicit_source=initial_source;
+    g_signal_connect(u->from,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
+        auto& state=*static_cast<Ui*>(p);
+        const auto source=gtk_drop_down_get_selected(state.from);
+        if(source>0&&source<language_count)state.last_explicit_source=source;
+    }),u);
+#ifdef UFT_HAVE_MODELS
+    update_active_models(*u);
+    for(auto* selector:{u->from,u->to})g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
+        auto& state=*static_cast<Ui*>(p);
+        if(state.model_window&&gtk_widget_get_visible(GTK_WIDGET(state.model_window)))refresh_catalog(state);
+    }),u);
+#endif
     gtk_window_present(GTK_WINDOW(window));
 }
 // Explicit opt-in diagnostic. No test data, idle source or logging is
@@ -889,10 +1150,27 @@ gboolean check_wayland_ui(gpointer data){
         gtk_text_buffer_set_text(u->glossary,"device => perangkat",-1);
         require(read(u->output).empty()&&read(u->alternative).empty()&&!gtk_widget_get_visible(u->alternative_panel),"Glossary change left stale output.");
         gtk_text_buffer_set_text(u->output,"Selamat pagi.",-1);
-        swap(nullptr,u);
+        g_signal_emit_by_name(u->swap_button,"clicked");
         require(read(u->source)=="Selamat pagi."&&read(u->output).empty()&&
                 gtk_drop_down_get_selected(u->from)==2&&gtk_drop_down_get_selected(u->to)==0&&
                 read(u->glossary).empty(),"Swap lost the translated text or retained stale state.");
+        gtk_drop_down_set_selected(u->from,0);gtk_drop_down_set_selected(u->to,1);
+        gtk_text_buffer_set_text(u->output,"Selamat pagi.",-1);
+        u->resolved_source="en";
+        g_signal_emit_by_name(u->swap_button,"clicked");
+        require(gtk_drop_down_get_selected(u->from)==2&&gtk_drop_down_get_selected(u->to)==0&&read(u->source)=="Selamat pagi."&&read(u->output).empty(),"Auto-source swap lost the resolved direction.");
+        gtk_drop_down_set_selected(u->from,0);gtk_drop_down_set_selected(u->to,1);
+        gtk_text_buffer_set_text(u->source,"",-1);
+        g_signal_emit_by_name(u->swap_button,"clicked");
+        require(gtk_drop_down_get_selected(u->from)==2&&gtk_drop_down_get_selected(u->to)==0,"Empty auto-source swap failed.");
+        gtk_drop_down_set_selected(u->from,0);gtk_drop_down_set_selected(u->to,1);
+        gtk_text_buffer_set_text(u->source,"Hi",-1);
+        g_signal_emit_by_name(u->swap_button,"clicked");
+        require(gtk_drop_down_get_selected(u->from)==0&&read(u->source)=="Hi","Ambiguous auto-source swap guessed a language.");
+        gtk_drop_down_set_selected(u->from,1);gtk_drop_down_set_selected(u->to,1);
+        gtk_drop_down_set_selected(u->mode,0);u->nmt_choice=1;
+        g_signal_emit_by_name(u->swap_button,"clicked");
+        require(u->nmt_choice==0&&gtk_drop_down_get_selected(u->from)==2&&gtk_drop_down_get_selected(u->to)==0,"Reversed Marian retained an unsupported adapter.");
         gtk_text_buffer_set_text(u->output,"Old output",-1);
         gtk_text_buffer_set_text(u->source,"New input",-1);
         require(read(u->output).empty(),"Input edit left stale output.");
@@ -902,20 +1180,50 @@ gboolean check_wayland_ui(gpointer data){
         gtk_drop_down_set_selected(u->mode,1);
         require(read(u->output).empty(),"Engine change left stale output.");
 #ifdef UFT_HAVE_MODELS
-        gtk_drop_down_set_selected(u->model_family,0);
-        gtk_editable_set_text(GTK_EDITABLE(u->catalog_query),"");
-        gtk_drop_down_set_selected(u->model_choice,0);
+        require(!u->model_window,"Model window was created at startup.");
+        gtk_drop_down_set_selected(u->mode,0);
+        g_signal_emit_by_name(u->model_open_button,"clicked");
+        require(u->model_window&&gtk_widget_get_visible(GTK_WIDGET(u->model_window))&&
+            gtk_window_get_modal(u->model_window)&&gtk_window_get_transient_for(u->model_window)==u->window,
+            "Dedicated modal model window failed.");
+        require(u->model_family==uft::catalog::Family::nmt&&u->visible_models.count==2&&selected_model(*u)==0,
+            "NMT list did not expose default download.");
+        require(std::string_view(gtk_label_get_text(u->selected_installation)).starts_with("Not installed"),"Missing model hint incorrect.");
+        g_signal_emit_by_name(u->model_download_button,"clicked");
+        require(!u->busy&&std::string_view(gtk_label_get_text(u->model_status)).starts_with("Read the selected model license"),"Download without acceptance started a worker.");
+        gtk_check_button_set_active(u->model_license,TRUE);
+        gtk_toggle_button_set_active(u->llm_tab,TRUE);
+        require(u->visible_models.count==3&&selected_model(*u)==1&&!gtk_check_button_get_active(u->model_license),"LLM tab leaked selection or consent.");
+        gtk_list_box_select_row(u->model_choice,gtk_list_box_get_row_at_index(u->model_choice,2));
+        gtk_drop_down_set_selected(u->mode,2);
+        use_selected_model(nullptr,u);
+        require(u->quant==2&&gtk_drop_down_get_selected(u->mode)==2&&!gtk_widget_get_visible(GTK_WIDGET(u->model_window)),
+            "LLM selection did not preserve hybrid mode or close the window.");
+        g_signal_emit_by_name(u->model_open_button,"clicked");
+        gtk_toggle_button_set_active(u->nmt_tab,TRUE);
         gtk_check_button_set_active(u->model_license,TRUE);
         gtk_editable_set_text(GTK_EDITABLE(u->catalog_query),"OPUS");
         require(selected_model(*u)==uft::catalog::no_model&&!gtk_check_button_get_active(u->model_license),
                 "Filtered catalog retained hidden selection or consent.");
-        gtk_drop_down_set_selected(u->model_choice,0);
+        gtk_list_box_select_row(u->model_choice,gtk_list_box_get_row_at_index(u->model_choice,0));
         require(selected_model(*u)==uft::catalog::marian_index,"Filtered catalog index incorrect.");
 #ifdef UFT_HAVE_NMT
         use_selected_model(nullptr,u);
-        require(gtk_drop_down_get_selected(u->nmt_choice)==1&&gtk_drop_down_get_selected(u->mode)==0,
-                "Catalog model selection did not select correct engine.");
+        require(u->nmt_choice==1&&gtk_drop_down_get_selected(u->mode)==2,
+                "NMT selection did not preserve hybrid mode.");
 #endif
+        // A transfer has an independent visible cancel button; closing is
+        // refused while busy so completion cannot target destroyed widgets.
+        g_signal_emit_by_name(u->model_open_button,"clicked");
+        busy_state(*u,true);
+        require(gtk_widget_get_sensitive(u->model_cancel_button)&&!gtk_widget_get_sensitive(u->model_close_button),
+                "Model-window cancellation controls inconsistent.");
+        gtk_window_close(u->model_window);
+        require(gtk_widget_get_visible(GTK_WIDGET(u->model_window)),"Busy model window closed.");
+        busy_state(*u,false);
+        gtk_window_close(u->model_window);
+        require(!gtk_widget_get_visible(GTK_WIDGET(u->model_window)),"Ready model window did not close.");
+        std::puts("wayland_model_window_and_swap=passed");
 #endif
         busy_state(*u,true);
         require(!gtk_widget_get_sensitive(u->translate_button)&&gtk_widget_get_sensitive(u->cancel_button)&&
@@ -1057,7 +1365,7 @@ gboolean check_wayland_nmt(gpointer data){
     g_object_set_data_full(G_OBJECT(app),"uft-nmt-check",c,[](gpointer p){delete static_cast<WaylandNmtCheck*>(p);});
     try{
         gtk_drop_down_set_selected(u->from,1);gtk_drop_down_set_selected(u->to,1);
-        gtk_drop_down_set_selected(u->mode,0);gtk_drop_down_set_selected(u->nmt_choice,0);
+        gtk_drop_down_set_selected(u->mode,0);u->nmt_choice=0;
         gtk_spin_button_set_value(u->cpu_threads,2);gtk_check_button_set_active(u->retain_model,TRUE);
         gtk_text_buffer_set_text(u->source,"Good morning.\nGood morning.",-1);
         translate(nullptr,u);

@@ -31,9 +31,9 @@ int main(){
         Engine a,b;uft::Controller c(&a,&b);
         uft::Request r;r.source="auto";r.target="id";r.text=english;
         auto result=c.translate(r);
-        require(result.error.empty()&&a.source=="en"&&a.calls==1&&!result.warnings.empty());
+        require(result.error.empty()&&result.resolved_source=="en"&&a.source=="en"&&a.calls==1&&!result.warnings.empty());
         r.mode=uft::Mode::hybrid;result=c.translate(r);
-        require(result.error.empty()&&a.source=="en"&&b.source=="en"&&b.calls==1);
+        require(result.error.empty()&&result.resolved_source=="en"&&a.source=="en"&&b.source=="en"&&b.calls==1);
         r.target="en";require(!c.translate(r).error.empty()&&a.calls==2);
         r.target="id";r.text="Hi";require(!c.translate(r).error.empty()&&a.calls==2);
         r.text=english;r.glossary={{"weather","cuaca"}};

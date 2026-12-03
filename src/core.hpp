@@ -20,6 +20,8 @@ struct Result {
     std::vector<std::string> warnings;
     bool cancelled = false;
     std::string primary_engine, alternative, alternative_engine;
+    // Set only for a successful automatic-source request.
+    std::string resolved_source;
 };
 struct Capabilities { std::vector<std::string> languages; bool context = false, auto_detect = false, gpu = false, post_edit = false; };
 using Progress = std::function<void(double)>;

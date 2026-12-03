@@ -16,7 +16,7 @@ If the checksum fails, do not run the file. A Debian 13 GNOME session already pr
 
 ## Test in this order
 
-1. Open Hugging Face model manager. Select NLLB INT8 (about 630 MB), review the noncommercial license, affirm it if eligible, then Download / resume. Verify installed. Model weights are not bundled.
+1. In the next preview, click **Models — download / select** (build #41 still has the old Hugging Face model-manager expander). Choose the NMT tab, select NLLB INT8 (about 630 MB), review the noncommercial license, affirm it if eligible, then click Download / resume selected model. No search required. Verify installed and click Use selected model for translation. Model weights are not bundled.
 2. Choose English → Indonesian, NMT only, default 8 CPU threads and Translate. Try a few lines, blank lines, Japanese/Arabic rendering, copy, language swap, cancel and release models. Try the experimental Marian adapter separately for English → Indonesian.
 3. If eligible under HY-MT's terms, explicitly install its official Q4_K_M variant. Keep GPU layers at 0, test LLM-only before hybrid. No restricted weights are acquired by CI. Hybrid loads models sequentially and compares raw candidates; it does not guarantee semantic correctness.
 4. Only after CPU LLM generation works, optionally try a small nonzero Vulkan offload on the recognized Radeon 680M. The memory guard is not a guarantee against driver/system instability. Return to CPU if any issue arises.
