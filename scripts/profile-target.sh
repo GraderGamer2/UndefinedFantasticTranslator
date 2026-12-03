@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 usage(){
-    echo 'Usage: bash profile-target.sh [--audit-network|--llm-lifecycle] --accept-model-terms MATCHING.AppImage [--single nmt|llm|hybrid THREADS Q4_K_M|Q6_K|Q8_0 GPU_LAYERS nllb|marian-en-id [--corpus SOURCE TARGET SOURCE.txt REF.txt]]' >&2
+    echo 'Usage: bash profile-target.sh [--audit-network|--llm-lifecycle] --accept-model-terms MATCHING.AppImage [--single nmt|llm|hybrid THREADS Q4_K_M|Q6_K|Q8_0 GPU_LAYERS|auto nllb|marian-en-id [--corpus SOURCE TARGET SOURCE.txt REF.txt]]' >&2
     exit 2
 }
 audit=0
@@ -34,7 +34,7 @@ custom=0
 if [[ $# == 8 || $# == 13 ]]; then
     [[ "$3" == --single && "$4" =~ ^(nmt|llm|hybrid)$ &&
        "$5" =~ ^([1-9]|1[0-6])$ && "$6" =~ ^(Q4_K_M|Q6_K|Q8_0)$ &&
-       "$7" =~ ^([0-9]|1[0-6])$ && "$8" =~ ^(nllb|marian-en-id)$ ]] || usage
+       "$7" =~ ^([0-9]|1[0-6]|auto)$ && "$8" =~ ^(nllb|marian-en-id)$ ]] || usage
     [[ "$4" != nmt || "$7" == 0 ]] || usage
     [[ "$4" != llm || "$8" == nllb ]] || usage
     if [[ $# == 13 ]]; then

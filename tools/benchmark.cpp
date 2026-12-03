@@ -52,8 +52,19 @@ int llm_lifecycle(Controller& controller,Request r){
     std::stop_source pre;pre.request_stop();
     if(!cancelled(controller.translate(r,pre.get_token())))return fail("pre_cancel");
     const auto first=controller.translate(r);
-    if(!success(first))return fail("initial_inference");
+    if(!success(first)){
+        const std::string_view error=first.error;
+        // Report only fixed app-generated failure messages, never arbitrary
+        // library text, private paths or source/candidate content.
+        if(error.starts_with("HY-MT CPU load failed. ")||
+           error.starts_with("HY-MT CPU fallback load failed. ")||
+           error.starts_with("HY-MT Vulkan load failed. ")||
+           error.starts_with("Insufficient available system memory for this HY-MT quantization"))
+            std::cerr<<"llm_load_error="<<error<<'\n';
+        return fail("initial_inference");
+    }
     std::cout<<"llm_lifecycle_initial_inference=passed\n";
+    for(const auto& w:first.warnings)if(w.starts_with("LLM backend: "))std::cout<<"llm_backend="<<w.substr(13)<<'\n';
     struct rusage before{},after{};
     if(::getrusage(RUSAGE_SELF,&before)!=0)return fail("idle_measurement");
     const auto start=std::chrono::steady_clock::now();
@@ -101,14 +112,16 @@ int main(int argc,char** argv){
     ::umask(0077);
     try{
         if((argc<10||argc>12)||std::string_view(argv[1])!="--accept-model-terms"){
-            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id] [--fingerprint|--roundtrip|--row-flags|--llm-lifecycle]\n";
+            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS|auto [nllb|marian-en-id] [--fingerprint|--roundtrip|--row-flags|--llm-lifecycle]\n";
             return 2;
         }
         Request r;
         const std::string_view mode=argv[2];
         if(mode=="nmt")r.mode=Mode::nmt;else if(mode=="llm")r.mode=Mode::llm;else if(mode=="hybrid")r.mode=Mode::hybrid;else throw std::runtime_error("Unknown evaluation mode.");
         r.source=argv[3];r.target=argv[4];r.resources.cpu_threads=integer(argv[7],1,16);
-        r.resources.llm_quant=argv[8];r.resources.gpu_layers=integer(argv[9],0,16);
+        r.resources.llm_quant=argv[8];
+        r.resources.auto_gpu=std::string_view(argv[9])=="auto";
+        r.resources.gpu_layers=r.resources.auto_gpu?0:integer(argv[9],0,16);
         const std::string_view nmt_model=argc>=11?argv[10]:"nllb";
         const bool fingerprint=argc==12&&std::string_view(argv[11])=="--fingerprint";
         const bool roundtrip=argc==12&&std::string_view(argv[11])=="--roundtrip";
@@ -123,7 +136,7 @@ int main(int argc,char** argv){
             r.resources.nmt_model=NmtModel::marian_en_id;
         }else if(nmt_model!="nllb")throw std::runtime_error("Unknown NMT model.");
         if(r.source==r.target||!hymt::model(r.resources.llm_quant))throw std::runtime_error("Invalid language pair or quantization.");
-        if(r.mode==Mode::nmt&&r.resources.gpu_layers!=0)throw std::runtime_error("NMT is CPU-only.");
+        if(r.mode==Mode::nmt&&(r.resources.gpu_layers!=0||r.resources.auto_gpu))throw std::runtime_error("NMT is CPU-only.");
         auto source=evaluation_input::lines(argv[5]),refs=evaluation_input::lines(argv[6]);
         if(source.size()!=refs.size())throw std::runtime_error("Source and reference row counts differ.");
         if(row_flags&&source.size()>64)throw std::runtime_error("Row diagnostic supports at most 64 synthetic rows.");
@@ -223,7 +236,7 @@ int main(int argc,char** argv){
                  <<"metric=uft-chrf2-v1|char:6|beta:2|case:mixed|space:no|effective:yes|refs:1\n"
                  <<"mode="<<mode<<"\nnmt_model="<<nmt_model<<"\nsource="<<r.source<<"\ntarget="<<r.target
                  <<"\nthreads="<<r.resources.cpu_threads<<"\nquant="<<r.resources.llm_quant
-                 <<"\ngpu_layers_requested="<<r.resources.gpu_layers<<"\nrows="<<source.size()
+                 <<"\ngpu_layers_requested="<<(r.resources.auto_gpu?std::string("auto"):std::to_string(r.resources.gpu_layers))<<"\nrows="<<source.size()
                  <<"\nfailed="<<failed<<"\nincomplete_hybrid="<<incomplete<<"\nstructural_flags="<<flagged
                  <<"\nnumber_flags="<<number_flags<<"\nacronym_flags="<<acronym_flags
                  <<"\nplaceholder_flags="<<placeholder_flags<<"\nline_break_flags="<<line_flags

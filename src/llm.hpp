@@ -15,5 +15,7 @@ private:
     struct Impl;
     std::filesystem::path dir_;
     std::unique_ptr<Impl> impl_;
+    bool auto_gpu_failed_=false; // Session-only; avoid repeatedly retrying a failing driver.
+    Result translate_once(const Request&,std::stop_token,const Progress&,bool& retry_cpu);
 };
 }

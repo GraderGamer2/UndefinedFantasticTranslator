@@ -3,7 +3,7 @@
 #include <string>
 #include <string_view>
 namespace uft {
-// Only non-content preferences. GPU offload deliberately resets on startup.
+// Only non-content preferences. LLM acceleration defaults to Automatic at startup; CPU-only override is session-local.
 struct Settings {
     unsigned source = 1, target = 1, mode = 0, threads = 8, quant = 0;
     bool retain = true;

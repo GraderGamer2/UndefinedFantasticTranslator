@@ -110,7 +110,7 @@ struct Ui {
 #endif
     unsigned last_explicit_source=1;
     std::string resolved_source;
-    GtkSpinButton* gpu_layers{};
+    GtkCheckButton* cpu_only{};
     std::unique_ptr<uft::Engine> engine;
     std::unique_ptr<uft::Engine> llm;
     uft::Controller controller;
@@ -275,7 +275,7 @@ void save_preferences(GtkButton*, gpointer data) {
         s.retain=gtk_check_button_get_active(u.retain_model);
         s.quant=u.quant;s.nmt_model=u.nmt_choice;
         uft::save_settings(u.root,s);
-        gtk_label_set_text(u.status,"Preferences saved. GPU offload resets to CPU at startup.");
+        gtk_label_set_text(u.status,"Preferences saved. LLM acceleration defaults to Automatic at startup.");
     } catch(const std::exception& e){gtk_label_set_text(u.status,e.what());}
 }
 void dictionary_action(Ui& u,bool save){
@@ -343,7 +343,8 @@ void translate(GtkButton*, gpointer data) {
             return;
         }
         request.resources.llm_quant = uft::hymt::models[index].quant;
-        request.resources.gpu_layers = gtk_spin_button_get_value_as_int(u.gpu_layers);
+        request.resources.auto_gpu = !gtk_check_button_get_active(u.cpu_only);
+        request.resources.gpu_layers = 0;
     }
 #endif
     u.cancel_requested = false;
@@ -512,7 +513,7 @@ void update_model_details(Ui& u){
     std::string info=index==0?
         "General multilingual NMT. Supports all eleven languages in this app. Recommended first test.":
         index==uft::catalog::marian_index?"Compact NMT model. English → Indonesian only.":
-        "Translation-specialized LLM. Norwegian is not supported. CPU first; Vulkan is experimental.";
+        "Translation-specialized LLM. Norwegian is not supported. Automatic CPU/Vulkan selection; CPU-only override available.";
     info+=supported?(from==0?" Possible source support; automatic detection must confirm.":" Current pair supported."):
         " Current pair unsupported (you can still install this model).";
     gtk_label_set_text(u.model_coverage,info.c_str());
@@ -970,15 +971,13 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_widget_set_tooltip_text(GTK_WIDGET(u->retain_model), "Uncheck to unload the model when the next translation finishes, reducing idle memory usage.");
     gtk_box_append(GTK_BOX(resource_row), GTK_WIDGET(u->retain_model));
 #ifdef UFT_HAVE_LLM
-    gtk_box_append(GTK_BOX(resource_row),gtk_label_new("GPU layers (LLM)"));
-    u->gpu_layers=GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0,16,1));
-    gtk_spin_button_set_numeric(u->gpu_layers,TRUE);
-    gtk_widget_set_tooltip_text(GTK_WIDGET(u->gpu_layers),"0 = CPU (default). Vulkan offload is experimental.");
-    gtk_box_append(GTK_BOX(resource_row),GTK_WIDGET(u->gpu_layers));
-    gtk_widget_set_sensitive(GTK_WIDGET(u->gpu_layers),FALSE);
+    u->cpu_only=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("LLM CPU only"));
+    gtk_widget_set_tooltip_text(GTK_WIDGET(u->cpu_only),"Unchecked = Automatic: choose conservative Radeon 680M Vulkan offload based on available memory, or CPU. Recoverable Vulkan failures retry on CPU.");
+    gtk_box_append(GTK_BOX(resource_row),GTK_WIDGET(u->cpu_only));
+    gtk_widget_set_sensitive(GTK_WIDGET(u->cpu_only),FALSE);
     g_signal_connect(u->mode,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
         auto& state=*static_cast<Ui*>(p);
-        gtk_widget_set_sensitive(GTK_WIDGET(state.gpu_layers),gtk_drop_down_get_selected(state.mode)!=0);
+        gtk_widget_set_sensitive(GTK_WIDGET(state.cpu_only),gtk_drop_down_get_selected(state.mode)!=0);
     }),u);
 #endif
 #ifdef UFT_HAVE_MODELS
