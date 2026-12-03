@@ -54,3 +54,7 @@ Pinned logging source:
 https://github.com/ggml-org/llama.cpp/blob/c0d04303400e64a798506e3f2342940ae268db15/src/llama-impl.cpp
 Build:
 https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47041874174
+
+## Model-free Wayland trace diagnostic
+
+Added opt-in CI script to run the packaged UI contract under private headless Weston and inspect traced connect/sendto/sendmsg destinations. It rejects decoded AF_INET/AF_INET6 destination addresses during the bounded model-free diagnostic; local AF_UNIX Wayland and session IPC are expected. Raw traces remain in temporary storage and are removed after normal exit; no trace tools or ordinary-runtime logging added. This is not exhaustive network isolation or proof of no data transfer, and excludes model inference, download, longer idle, other syscalls, external desktop services and actual target hardware. Integrated execution pending.

@@ -154,6 +154,13 @@ jobs:
         run: UFT_LLAMA_LICENSE="$RUNNER_TEMP/llama/LICENSE" bash scripts/package-appimage.sh build "$CT2_PREFIX"
       - name: Test extracted packaged startup and unsafe lock rejection
         run: bash scripts/check-packaged-startup.sh build/UndefinedFantasticTranslation-preview-x86_64.AppImage
+      - name: Packaged Wayland UI and model-free network diagnostic (explicit opt-in)
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[wayland-smoke]')
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y --no-install-recommends weston dbus-daemon strace
+          bash scripts/check-wayland-ui.sh build/UndefinedFantasticTranslation-preview-x86_64.AppImage
       - name: Upload compiled preview
         uses: actions/upload-artifact@v4
         with:

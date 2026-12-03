@@ -21,6 +21,7 @@
 #include <gtk/gtk.h>
 #include <cstdlib>
 #include <exception>
+#include <stdexcept>
 #include <utility>
 #include <sys/stat.h>
 #include <sys/file.h>
@@ -137,7 +138,7 @@ void invalidate_result(Ui& u){
     if(gtk_text_buffer_get_char_count(u.output)==0&&gtk_text_buffer_get_char_count(u.alternative)==0)return;
     gtk_text_buffer_set_text(u.output,"",-1);
     reset_candidates(u);
-    if(!u.busy)gtk_label_set_text(u.status,"Input or language changed. Translate again.");
+    if(!u.busy)gtk_label_set_text(u.status,"Input or translation options changed. Translate again.");
 }
 struct Delivery {
     GWeakRef window;
@@ -253,6 +254,9 @@ void dictionary_action(Ui& u,bool save){
     }
     try{
         if(save){
+            if(gtk_text_buffer_get_char_count(u.glossary)>8*1024){
+                gtk_label_set_text(u.dictionary_status,"Dictionary exceeds 8 KiB.");return;
+            }
             uft::save_dictionary(u.root,language_codes[from],language_codes[to+1],read(u.glossary));
             gtk_label_set_text(u.dictionary_status,"Saved dictionary for this language pair. Saving empty text clears its entries.");
         }else{
@@ -273,11 +277,20 @@ struct TranslationProgress {
 };
 void translate(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
+    if(u.busy||u.chooser_open)return;
     const auto from = gtk_drop_down_get_selected(u.from);
     const auto to = gtk_drop_down_get_selected(u.to);
     const auto mode = gtk_drop_down_get_selected(u.mode);
     if (from >= language_count || to >= language_count - 1 || mode > 2) {
         gtk_label_set_text(u.status, "Select languages and mode.");
+        return;
+    }
+    // GTK stores Unicode characters, not UTF-8 byte lengths. This fast
+    // guard prevents copying arbitrarily large buffers; the controller
+    // still enforces the exact byte bound after conversion.
+    if(gtk_text_buffer_get_char_count(u.source)>128*1024||
+       gtk_text_buffer_get_char_count(u.glossary)>8*1024){
+        gtk_label_set_text(u.status,"Source exceeds 128 KiB or glossary exceeds 8 KiB. Use smaller sections.");
         return;
     }
     uft::Request request;
@@ -301,7 +314,6 @@ void translate(GtkButton*, gpointer data) {
         request.resources.gpu_layers = gtk_spin_button_get_value_as_int(u.gpu_layers);
     }
 #endif
-    if (u.busy || u.chooser_open) return;
     u.cancel_requested = false;
     u.model_operation = false;
     const auto id=++u.operation_id;
@@ -847,18 +859,122 @@ void activate(GtkApplication* app, gpointer data) {
     // Invalidate visible results on input changes, without reading/copying
     // the full source on every keystroke or scheduling a timer.
     g_signal_connect(u->source,"changed",G_CALLBACK(+[](GtkTextBuffer*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
-    for(auto* selector:{u->from,u->to})
-        g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
+    g_signal_connect(u->glossary,"changed",G_CALLBACK(+[](GtkTextBuffer*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
+    for(auto* selector:{u->from,u->to,u->mode,u->quant,u->nmt_choice})
+        if(selector)g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){invalidate_result(*static_cast<Ui*>(p));}),u);
     gtk_window_present(GTK_WINDOW(window));
+}
+// Explicit opt-in diagnostic. No test data, idle source or logging is
+// created on a normal application launch. Tests run after the real
+// production activation callback has constructed and presented the window.
+gboolean check_wayland_ui(gpointer data){
+    auto* app=GTK_APPLICATION(data);
+    auto* w=gtk_application_get_active_window(app);
+    if(!w){auto* windows=gtk_application_get_windows(app);if(windows)w=GTK_WINDOW(windows->data);}
+    int code=7;
+    try{
+        auto require=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+        require(w!=nullptr,"No active GTK window.");
+        require(gtk_widget_get_realized(GTK_WIDGET(w))&&gtk_widget_get_mapped(GTK_WIDGET(w)),"Window was not realized/mapped.");
+        auto* display=gtk_widget_get_display(GTK_WIDGET(w));
+        require(display&&std::string_view(G_OBJECT_TYPE_NAME(display))=="GdkWaylandDisplay","Display is not Wayland.");
+        auto* u=static_cast<Ui*>(g_object_get_data(G_OBJECT(w),"uft-ui"));
+        require(u!=nullptr,"UI initialization failed.");
+        gtk_drop_down_set_selected(u->from,1);gtk_drop_down_set_selected(u->to,1);
+        gtk_text_buffer_set_text(u->source,"日本語\nالعربية",-1);
+        require(read(u->source)=="日本語\nالعربية","Multilingual buffer round trip failed.");
+        gtk_text_buffer_set_text(u->output,"Selamat pagi.",-1);
+        gtk_text_buffer_set_text(u->alternative,"Alternatif",-1);
+        gtk_widget_set_visible(u->alternative_panel,TRUE);
+        gtk_text_buffer_set_text(u->glossary,"device => perangkat",-1);
+        require(read(u->output).empty()&&read(u->alternative).empty()&&!gtk_widget_get_visible(u->alternative_panel),"Glossary change left stale output.");
+        gtk_text_buffer_set_text(u->output,"Selamat pagi.",-1);
+        swap(nullptr,u);
+        require(read(u->source)=="Selamat pagi."&&read(u->output).empty()&&
+                gtk_drop_down_get_selected(u->from)==2&&gtk_drop_down_get_selected(u->to)==0&&
+                read(u->glossary).empty(),"Swap lost the translated text or retained stale state.");
+        gtk_text_buffer_set_text(u->output,"Old output",-1);
+        gtk_text_buffer_set_text(u->source,"New input",-1);
+        require(read(u->output).empty(),"Input edit left stale output.");
+        gtk_drop_down_set_selected(u->from,1);gtk_drop_down_set_selected(u->to,1);
+        gtk_drop_down_set_selected(u->mode,0);
+        gtk_text_buffer_set_text(u->output,"Old candidate",-1);
+        gtk_drop_down_set_selected(u->mode,1);
+        require(read(u->output).empty(),"Engine change left stale output.");
+#ifdef UFT_HAVE_MODELS
+        gtk_drop_down_set_selected(u->model_family,0);
+        gtk_editable_set_text(GTK_EDITABLE(u->catalog_query),"");
+        gtk_drop_down_set_selected(u->model_choice,0);
+        gtk_check_button_set_active(u->model_license,TRUE);
+        gtk_editable_set_text(GTK_EDITABLE(u->catalog_query),"OPUS");
+        require(selected_model(*u)==uft::catalog::no_model&&!gtk_check_button_get_active(u->model_license),
+                "Filtered catalog retained hidden selection or consent.");
+        gtk_drop_down_set_selected(u->model_choice,0);
+        require(selected_model(*u)==uft::catalog::marian_index,"Filtered catalog index incorrect.");
+#ifdef UFT_HAVE_NMT
+        use_selected_model(nullptr,u);
+        require(gtk_drop_down_get_selected(u->nmt_choice)==1&&gtk_drop_down_get_selected(u->mode)==0,
+                "Catalog model selection did not select correct engine.");
+#endif
+#endif
+        busy_state(*u,true);
+        require(!gtk_widget_get_sensitive(u->translate_button)&&gtk_widget_get_sensitive(u->cancel_button)&&
+                !gtk_widget_get_sensitive(u->source_view),"Busy controls inconsistent.");
+        busy_state(*u,false);
+        require(gtk_widget_get_sensitive(u->translate_button)&&!gtk_widget_get_sensitive(u->cancel_button),"Ready controls inconsistent.");
+        clear(nullptr,u);
+        require(read(u->source).empty()&&read(u->output).empty(),"Clear did not reset text.");
+        const std::string oversized(128*1024+1,'x');
+        gtk_text_buffer_set_text(u->source,oversized.c_str(),-1);
+        translate(nullptr,u);
+        require(!u->busy&&std::string_view(gtk_label_get_text(u->status)).starts_with("Source exceeds"),
+                "Oversized GUI buffer was submitted.");
+        clear(nullptr,u);
+        // Exercise the actual serialized worker and delivery callback without
+        // loading a model. Cancellation can legitimately race completion.
+        release_models(nullptr,u);
+        require(u->busy,"Release operation was not submitted.");
+        cancel(nullptr,u);
+        require(u->cancel_requested&&!gtk_widget_get_sensitive(u->cancel_button),"Cancellation controls inconsistent.");
+        g_signal_connect(u->status,"notify::label",G_CALLBACK(+[](GObject* label,GParamSpec*,gpointer data){
+            auto* app=GTK_APPLICATION(data);
+            auto* window=gtk_application_get_active_window(app);
+            if(!window){auto* windows=gtk_application_get_windows(app);if(windows)window=GTK_WINDOW(windows->data);}
+            auto* state=window?static_cast<Ui*>(g_object_get_data(G_OBJECT(window),"uft-ui")):nullptr;
+            if(state&&state->busy)return;
+            const std::string_view message=gtk_label_get_text(GTK_LABEL(label));
+            const bool ok=state&&gtk_widget_get_sensitive(state->translate_button)&&
+                !gtk_widget_get_sensitive(state->cancel_button)&&
+                (message.starts_with("Resident model weights released.")||message.starts_with("Release cancelled;"));
+            if(ok)std::puts("wayland_ui_contract=passed\nwayland_worker_delivery=passed");
+            else std::fputs("Wayland worker delivery diagnostic failed.\n",stderr);
+            g_object_set_data(G_OBJECT(app),"uft-wayland-result",GINT_TO_POINTER(ok?1:8));
+            // Exit outside the production delivery callback.
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,+[](gpointer p)->gboolean{
+                auto* app=GTK_APPLICATION(p);
+                auto* windows=gtk_application_get_windows(app);
+                if(windows)gtk_window_destroy(GTK_WINDOW(windows->data));
+                g_application_quit(G_APPLICATION(app));
+                return G_SOURCE_REMOVE;
+            },g_object_ref(app),g_object_unref);
+        }),app);
+        return G_SOURCE_REMOVE;
+    }catch(const std::exception& e){std::fprintf(stderr,"Wayland UI diagnostic: %s\n",e.what());}
+    catch(...){std::fputs("Wayland UI diagnostic failed.\n",stderr);}
+    g_object_set_data(G_OBJECT(app),"uft-wayland-result",GINT_TO_POINTER(code+1));
+    if(w)gtk_window_destroy(w);
+    g_application_quit(G_APPLICATION(app));
+    return G_SOURCE_REMOVE;
 }
 }
 int main(int argc, char** argv) {
     ::umask(0077);
     const bool diagnostic=argc==2&&std::string_view(argv[1])=="--check-startup";
+    const bool wayland_check=argc==2&&std::string_view(argv[1])=="--check-wayland";
     auto finish=[&](int code,const char* message){
         // Explicit terminal diagnostic only; ordinary launches write no
         // application log, and these fixed messages contain no user paths.
-        if(diagnostic)std::fprintf(code?stderr:stdout,"%s\n",message);
+        if(diagnostic||wayland_check)std::fprintf(code?stderr:stdout,"%s\n",message);
         return code;
     };
     const char* home=std::getenv("HOME");
@@ -881,7 +997,13 @@ int main(int argc, char** argv) {
     gdk_set_allowed_backends("wayland");
     auto* app=gtk_application_new("io.github.GraderGamer2.UndefinedFantasticTranslation",G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app,"activate",G_CALLBACK(activate),&root);
-    const int status=g_application_run(G_APPLICATION(app),argc,argv);
+    if(wayland_check){
+        g_signal_connect_after(app,"activate",G_CALLBACK(+[](GtkApplication* a,gpointer){
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,check_wayland_ui,g_object_ref(a),g_object_unref);
+        }),nullptr);
+    }
+    const int status=g_application_run(G_APPLICATION(app),wayland_check?1:argc,argv);
+    const int checked=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(app),"uft-wayland-result"));
     g_object_unref(app);
-    return status;
+    return wayland_check?(status?status:(checked?checked-1:7)):status;
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Packaged Wayland contract, desktop consistency and paired results (unreleased)
+
+- Build #33 passed 23 native regressions, actual NLLB and Marian lifecycle, paired comparison and packaging. Artifact 15697443910 (21,849,037 compressed bytes), diagnostics 15697561435 (14,368,547 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47060666874 . Twelve matched en→id rows: NLLB chrF2 75.923, warm median 390.903 ms, first request 2575.746 ms, one flagged row; Marian 71.980, 52.579 ms, 338.217 ms, two flagged rows. Four exact agreements; no failures. NLLB remains default; no target-device or representative quality claim. NLLB extended row 4 flagged numeric; no raw text reviewed.
+- Invalidate stale output on glossary, engine, NMT model and GGUF quant changes. Early busy/chooser guard and GTK character-count preflight prevent unbounded copies on translation and dictionary-save requests; existing strict UTF-8 byte validation remains mandatory.
+- Add explicit model-free --check-wayland diagnostic using actual production activation and callbacks, mapped Wayland window, Japanese/Arabic text buffer, stale candidates, swap, catalog consent/index mapping, direct model selection, busy controls, oversized input, clear and real worker release/cancellation/completion. No model loading, settings saves, normal-launch diagnostic output or periodic callbacks.
+- Opt-in CI extracts the actual AppImage, starts private headless Weston with software rendering, runs bounded UI check and traces connect/sendto/sendmsg for decoded IPv4/IPv6 destinations. Development-only dependencies; raw temporary traces not uploaded. Integrated compilation and actual diagnostic execution pending; full GNOME/IME/clipboard, Vulkan, filesystem/network and idle acceptance remains open. No new application dependencies or decoding changes.
+
+
 ## 2026-12-03 — Batched comparison, corpus input and download preflight (unreleased)
 
 - Build #32 passed all 22 native tests, packaged startup and matched diagnostics, real NLLB smoke (chrF2 86.501), extended 12/12 (75.923), and round-trip 12/12 (reconstruction chrF2 77.475, three exact, zero reverse failures, 7068.662 ms reverse-request time). Preview artifact 15697251537 (21,836,548 compressed bytes), diagnostics 15697486720 (14,366,817 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47059250125 . No semantic accuracy claim.
