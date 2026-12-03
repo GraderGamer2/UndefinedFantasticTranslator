@@ -81,3 +81,7 @@ Optional CLD2 is a native library with embedded statistical tables, loaded as a 
 ## Oversized NMT lines
 
 The NLLB adapter keeps its original deterministic 510-piece body budget for normal lines. An oversized line is planned at conservative sentence marks with exact tokenizer counts and greedy adjacent sentence grouping; the planner borrows source slices and preserves separators, rejects unbreakable segments and caps candidate boundaries and chunks. Translation is sequential on the same worker with cancellation checks, existing beam search and request-local memoization. No partial result or silent truncation. A warning discloses cross-segment context loss. The heuristic is not a full linguistic sentence boundary detector; LLM segmentation and multilingual evaluation remain pending.
+
+## Experimental model admission
+
+Development-only Marian probe is a separate executable, linked only when NMT and benchmark are enabled, not installed or packaged. Its explicit script verifies exact Git commit and three known SHA-256 values against pinned LFS metadata; small config/vocabulary blobs are read from the pinned Git tree, not mutable main. The probe uses separate source and target tokenizers, a candidate-specific EOS policy and bounded INT8 beam decoding. It reports aggregate test metrics only. No automatic admission to model catalog or runtime model selection; validation of upstream tokenizer/decoder parity and independent reference quality remain gates. See docs/model-candidates.md.

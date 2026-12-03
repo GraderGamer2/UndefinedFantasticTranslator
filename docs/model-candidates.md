@@ -37,3 +37,42 @@ external development step, not app execution. No claims of real compatibility
 until the exact quantized artifact is tested.
 
 Existing HY-MT registry recheck: pinned publisher LFS pointers for Q4_K_M and Q8_0 match registered byte lengths and SHA-256. Q6_K current publisher LFS pointer matches too; its pinned raw pointer was unavailable during this review. This does not verify downloaded weights or actual inference.
+
+
+## Pinned English-to-Indonesian Marian admission probe
+
+Candidate: https://huggingface.co/manancode/opus-mt-en-id-ctranslate2-android
+at commit 5cb634a174f7b391a2ad8c9917d21d50db3aad15 (Apache-2.0 model card;
+underlying Helsinki-NLP/opus-mt-en-id also labels Apache-2.0). Approximately
+78 MB repository. The candidate conversion is not yet approved. Its displayed
+config explicitly disables implicit source EOS and sets decoder_start_token
+to EOS; exact upstream Marian decoder/tokenizer parity needs verification.
+The native probe appends source EOS once, uses separate source/target
+SentencePiece files, INT8 CPU, two threads and beam 4. No NLLB language tags.
+The probe rejects incomplete/unknown/control-token output and reports only
+aggregate chrF2, coverage, structural flags, loading/median latency and peak RSS
+on the same five illustrative references as NLLB. A successful smoke is not
+proof of quality or conversion parity.
+
+The development script fetches the exact Git commit without checkout,
+extracts config/vocabulary directly from its Git blobs, cross-checks three
+published SHA-256 digests against the pinned LFS pointers, downloads only
+those three data assets, verifies exact pointer lengths and SHA-256, and
+prints a candidate manifest for manual review. The pinned raw pointers
+were inaccessible during initial research; current publisher file pages
+provided the three SHA-256 values. The script fails closed if the pinned
+pointers do not match. No automatic registry admission, no weights published,
+no new AppImage dependency. CI's optional candidate step is independent
+of the stable preview packaging and may fail without blocking the latter;
+inspect the candidate step separately.
+
+References:
+- https://opennmt.net/CTranslate2/guides/opus_mt.html
+- https://opennmt.net/CTranslate2/guides/transformers.html
+- https://huggingface.co/Helsinki-NLP/opus-mt-en-id
+- https://huggingface.co/manancode/opus-mt-en-id-ctranslate2-android/commit/5cb634a174f7b391a2ad8c9917d21d50db3aad15
+
+Next admission gates: run probe, independently review manifest/config and
+tokenizer parity against upstream; verify real reference corpus; only then
+register exact verified assets and expose the optional direction-specific
+adapter. Reverse direction requires a separately verified package.

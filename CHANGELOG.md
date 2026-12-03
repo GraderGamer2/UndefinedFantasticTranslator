@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Native Marian candidate admission probe (unreleased)
+
+- Build #14 passed integrated compilation, segmentation regression, real NLLB smoke and packaging. Artifact 15684715293 (21,904,527 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47032109372 .
+- Added development-only native INT8 Marian probe for a pinned English→Indonesian OPUS-MT candidate. Distinct source and target SentencePiece tokenizers, explicit EOS for candidate config, beam 4, bounded decode and strict output validation. Reports aggregate chrF2, coverage, structural flags, median latency and peak RSS on the illustrative five-row references. No automatic runtime admission.
+- Added opt-in fetch/probe script: retrieves pinned Git metadata without checkout, extracts exact config/vocabulary, verifies known publisher model/tokenizer SHA-256 values against pinned LFS pointers and checks downloaded lengths/hashes. Prints exact candidate manifest and cleans staging. No weights in AppImage or CI artifacts. Candidate CI step nonblocking for stable preview; inspect outcome separately. Pinned pointer retrieval and actual candidate inference not yet verified; upstream normalization, decoder-start and tokenizer parity remain unresolved.
+
+
 ## 2026-12-03 — Token-budget-aware NMT segmentation and model review (unreleased)
 
 - Build #13 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47031034165 ; integrated detector regressions and actual NLLB auto-source translation smoke passed. Artifact 15681994853 (21,862,791 compressed bytes).
