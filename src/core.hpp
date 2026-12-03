@@ -46,6 +46,8 @@ public:
     explicit Worker(const Controller&);
     ~Worker();
     bool submit(Request, Completion);
+    // An operation must check cancellation before its commit point and return
+    // its real outcome thereafter. Worker never masks a committed result.
     using Operation = std::function<Result(std::stop_token)>;
     bool submit_operation(Operation, Completion);
     void cancel();

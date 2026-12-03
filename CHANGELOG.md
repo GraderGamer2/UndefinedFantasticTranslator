@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-03 — Resume and cancellation correctness (unreleased)
+
+- Build #15 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47033784862 . Candidate Marian pinned manifest and actual native inference verified, 5/5 rows, zero structural flags, chrF2 77.300, median 27.898 ms, peak RSS 117224 KiB. Same-run NLLB chrF2 86.501, median 335.095 ms, peak RSS 745376 KiB. Five illustrative rows only, not comparable target-device performance or comprehensive quality. Full exact manifest and methodology caveats in docs/model-candidates.md. Artifact 15684642109 (21,904,514 compressed bytes).
+
+- Validate final resumed HTTP Content-Range with exact registered start/end/total and unique header; roll back bytes appended during an invalid response. Retain full SHA-256/size validation; bound integrity reads against initial file length, including concurrent file growth.
+- Worker no longer overwrites completed operations after their commit point with late cancellation. Explicit pre-start cancellation retained; individual operations own their cancellation semantics. A committed model download ignores errors from its final progress notification.
+- Reject unknown translation modes. Hybrid promotes a placeholder-preserving LLM result only when existing number/acronym/line-break checks do not regress.
+- Added independent range parser and worker/hybrid regressions. The 11 range-parser cases passed locally with GCC 14.2/C++23/O3/Zen 3/LTO; both exact source hashes match the staged files. Actual live HTTPS resume and integrated regression verification pending. No runtime dependency added.
+
+
 ## 2026-12-03 — Native Marian candidate admission probe (unreleased)
 
 - Build #14 passed integrated compilation, segmentation regression, real NLLB smoke and packaging. Artifact 15684715293 (21,904,527 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47032109372 .

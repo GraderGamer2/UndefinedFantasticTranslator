@@ -48,6 +48,9 @@ int main(){
         for(const auto& warning:a.warnings)if(warning.find("Glossary entry 1")!=std::string::npos)++glossary_count;
         require(glossary_count==2&&a.primary_engine=="LLM");
         r.glossary.clear();
+        l.answer="NASA {name} 24";
+        a=c.translate(r);require(a.primary_engine=="NMT"&&a.alternative==l.answer);
+        l.answer="NASA {name} 23";
         l.error="missing model";a=c.translate(r);require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative.empty()&&!a.warnings.empty());
         n.error="missing model";a=c.translate(r);require(!a.error.empty()&&a.text.empty());
         n.error.clear();l.error.clear();n.cancel=true;const auto before=l.calls;

@@ -76,3 +76,43 @@ Next admission gates: run probe, independently review manifest/config and
 tokenizer parity against upstream; verify real reference corpus; only then
 register exact verified assets and expose the optional direction-specific
 adapter. Reverse direction requires a separately verified package.
+
+
+### Build #15 admission probe result (2026-12-03)
+
+CI run https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47033784862
+completed successfully, including the experimental candidate step.
+Verified pinned revision: 5cb634a174f7b391a2ad8c9917d21d50db3aad15.
+Exact verified candidate manifest (bytes, SHA-256):
+
+| Asset | Bytes | SHA-256 |
+|---|---:|---|
+| config.json | 223 | 8f6496adfc930cbfecbe8281112197705c488fab47d34b4829b06d7f478909af |
+| shared_vocabulary.json | 994511 | 847ee565009741a6334e25486f5d17606505d387ab8f631a2c3752e165433c96 |
+| model.bin | 74261035 | 2b9dc8ce6b00b40a9f1b08457fe0c8abe83b116eb88be5049d26242a41624a1b |
+| source.spm | 795925 | e88300911c2c573ec5526777a1e84bae698d20925b82dcef9c7248bb0e537ed0 |
+| target.spm | 800687 | 2a8fefe71c7f26cb0c6aa1b9f0cc0f8d18006b20fe41c547af7f25b9c8333465 |
+
+Total: 76,852,381 bytes. Observed decoder_start_token: </s>.
+Five project-authored illustrative English-to-Indonesian reference rows,
+two CPU threads and beam 4, same CI runner, not a representative benchmark:
+
+| Metric | NLLB | Marian |
+|---|---:|---:|
+| Successful rows | 5/5 | 5/5 |
+| Structural flags | 0 | 0 |
+| chrF2 | 86.501 | 77.300 |
+| Median request time (ms) | 335.095 | 27.898 |
+| Peak process RSS (KiB) | 745376 | 117224 |
+
+Marian model loading alone took 109.644 ms; NLLB first request including
+loading and translation took 2618.042 ms, so these are not directly
+comparable. The probe's median excludes load; NLLB median includes the
+first request in its five-row distribution. NLLB's earlier 83.613 score
+differs from this run; cause unverified, no measured quality improvement
+claimed. Neither throughput nor memory numbers establish target-device
+performance. Do not select a default from five examples. The exact
+candidate passed integrity and native inference gates; upstream
+normalization/tokenization parity, substantive reference evaluation,
+runtime adapter selection/manager integration and reverse direction
+remain pending.

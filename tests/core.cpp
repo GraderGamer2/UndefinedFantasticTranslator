@@ -83,6 +83,21 @@ int main() {
         check(custom_result.wait_for(2s) == std::future_status::ready);
         check(custom_result.get().text == "custom job");
         check(!w.submit_operation({}, [](Result){}));
+        // Cancellation after an operation's commit point must preserve success.
+        std::promise<void> committed,finish;
+        auto committed_future=committed.get_future(),finish_future=finish.get_future();
+        std::promise<Result> committed_result;
+        auto final_result=committed_result.get_future();
+        check(w.submit_operation([&](std::stop_token){
+            committed.set_value();finish_future.wait();
+            Result x;x.text="committed";return x;
+        },[&](Result x){committed_result.set_value(std::move(x));}));
+        const bool reached=committed_future.wait_for(2s)==std::future_status::ready;
+        w.cancel();finish.set_value();
+        check(reached&&final_result.wait_for(2s)==std::future_status::ready);
+        const auto outcome=final_result.get();
+        check(!outcome.cancelled&&outcome.text=="committed");
+        r.mode=static_cast<Mode>(99);check(!dual.translate(r).error.empty());
         std::filesystem::remove_all(temp);
     } catch (const std::exception& e) { std::filesystem::remove_all(temp); std::cerr << e.what() << '\n'; return 1; }
 }

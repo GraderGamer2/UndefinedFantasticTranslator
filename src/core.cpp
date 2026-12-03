@@ -71,8 +71,11 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
         return out;
     }
     const auto qa=quality::compare(request.text,a.text),qb=quality::compare(request.text,b.text);
-    // Literal-placeholder preservation is structural evidence only.
-    const bool prefer_llm=!qa.placeholders && qb.placeholders;
+    // Only promote a placeholder-preserving candidate if no other detected
+    // structural property regresses. This is not semantic ranking.
+    const bool prefer_llm=!qa.placeholders && qb.placeholders &&
+        (!qa.numbers||qb.numbers)&&(!qa.acronyms||qb.acronyms)&&
+        (!qa.line_breaks||qb.line_breaks)&&qb.valid_unicode;
     auto& primary=prefer_llm?b:a;
     auto& alternative=prefer_llm?a:b;
     Result out=std::move(primary);
@@ -96,6 +99,7 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
     if (r.text.find_first_not_of(" \t\r\n") == std::string::npos) return failure("Enter source text.");
     if (r.source.empty() || r.target.empty() || r.target == "auto") return failure("Select a target language.");
     if (r.source == r.target) return failure("Source and target languages must differ.");
+    if(r.mode!=Mode::nmt&&r.mode!=Mode::llm&&r.mode!=Mode::hybrid)return failure("Unknown translation mode.");
     if(r.text.size()>128*1024||!quality::valid_utf8(r.text))return failure("Source must be valid UTF-8 and at most 128 KiB.");
     try{quality::validate_glossary(r.glossary);}catch(const std::exception& e){return failure(e.what());}
     if(r.source=="auto"){
@@ -172,7 +176,8 @@ void Worker::run(std::stop_token stop) {
         try { result = job.stop.stop_requested() ? cancelled() : job.operation(job.stop); }
         catch (...) { result = failure("Operation failed."); }
         lock.lock();
-        if (job.stop.stop_requested()) result = cancelled();
+        // Operations own their cancellation/commit boundary. Do not replace
+        // successful committed installs, removals or releases with cancellation.
         busy_ = false;
         lock.unlock();
         // Client completion must not throw or destroy the worker from this thread.

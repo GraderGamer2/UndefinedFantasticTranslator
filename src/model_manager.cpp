@@ -1,5 +1,6 @@
 #include "model_manager.hpp"
 #include "model_catalog.hpp"
+#include "http_range.hpp"
 #include <curl/curl.h>
 #include <glib.h>
 #include <nlohmann/json.hpp>
@@ -70,14 +71,17 @@ bool valid_hash(int fd,std::string_view expected,std::uintmax_t exact,std::uintm
     std::unique_ptr<GChecksum,decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256),g_checksum_free);
     if(!hash) throw std::runtime_error("Cannot initialize SHA-256.");
     std::array<guchar,128*1024> buf;
+    std::uintmax_t read_bytes=0;
     for(;;) {
         check(stop);
         const auto n=::read(fd,buf.data(),buf.size());
         if(n==0) break;
         if(n<0){if(errno==EINTR)continue;throw std::runtime_error("Cannot read model file.");}
+        if(static_cast<std::uintmax_t>(n)>size-read_bytes)return false;
+        read_bytes+=static_cast<std::uintmax_t>(n);
         g_checksum_update(hash.get(),buf.data(),n);
     }
-    return expected==g_checksum_get_string(hash.get());
+    return read_bytes==size&&fd_size(fd)==size&&expected==g_checksum_get_string(hash.get());
 }
 bool verify_file(const fs::path& p,std::string_view hash,std::uintmax_t size,std::uintmax_t cap,std::stop_token stop) {
     Fd fd(::open(p.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC));
@@ -171,8 +175,24 @@ void download_file(const fs::path& p,const std::string& url,std::string_view has
     option(c.get(),CURLOPT_MAXFILESIZE_LARGE,static_cast<curl_off_t>(cap));
     if(offset)option(c.get(),CURLOPT_RESUME_FROM_LARGE,static_cast<curl_off_t>(offset));
     const auto code=curl_easy_perform(c.get());
-    check(stop);
     long status=0; curl_easy_getinfo(c.get(),CURLINFO_RESPONSE_CODE,&status);
+    // Inspect the final response, not a redirect or proxy response. libcurl
+    // 7.83+ exposes the received headers of the last request.
+    if(offset&&status==206){
+        curl_header* range=nullptr;
+        const auto got=curl_easy_header(c.get(),"Content-Range",0,CURLH_HEADER,-1,&range);
+        if(got!=CURLHE_OK||!range||range->amount!=1||!range->value||
+           !http::matches_suffix(range->value,offset,exact)){
+            if(::ftruncate(fd.fd,static_cast<off_t>(offset))!=0)
+                throw std::runtime_error("Cannot roll back invalid resumed response.");
+            check(stop);
+            throw std::runtime_error("Invalid Content-Range; original partial retained.");
+        }
+    }else if(sink.written>offset&&status!=(offset?206:200)){
+        if(::ftruncate(fd.fd,static_cast<off_t>(offset))!=0)
+            throw std::runtime_error("Cannot roll back unexpected download response.");
+    }
+    check(stop);
     if(offset && (status==200||status==416||code==CURLE_RANGE_ERROR)) {
         if(::ftruncate(fd.fd,0)!=0)throw std::runtime_error("Cannot reset rejected resume.");
         throw std::runtime_error("Server rejected resume. Partial file reset; click Download again.");
@@ -284,7 +304,9 @@ Result ModelManager::download(size_t index,bool accepted,std::stop_token stop,co
             download_file(stage,url(catalog::hymt_repo,hymt::revision,a.filename),a.sha256,a.size,a.size,stop,progress);
             check(stop);publish(stage,dest);
         }
-        if(progress)progress(1.0);
+        // Publication is the commit point. A late stop or progress callback
+        // must not misreport an installed model as cancelled/failed.
+        try{if(progress)progress(1.0);}catch(...){}
         return ok("Model installed and verified. Select the corresponding translation mode.");
     });
 }

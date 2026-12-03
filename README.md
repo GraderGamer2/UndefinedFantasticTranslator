@@ -108,3 +108,9 @@ NLLB keeps lines that fit its 510-piece body budget unchanged. Over-budget lines
 ## Development-only Marian candidate
 
 The optional benchmark build now compiles `uft_marian_probe`, not included in the AppImage. To evaluate the pinned English-to-Indonesian OPUS-MT conversion, review the candidate and original model terms, then run `bash scripts/probe-marian.sh --accept-candidate-terms build/uft_marian_probe`. This verifies pinned Git metadata, model/tokenizer hashes and exact lengths, runs a native two-thread INT8/beam-4 smoke against the same illustrative five references, and discards the temporary package. The candidate is not an approved selectable model. See [model admission review](docs/model-candidates.md). [Build #14 artifact](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47032109372/artifacts/15684715293) (21,904,527 compressed bytes) passed segmentation and inference regressions.
+
+## Download and cancellation safeguards
+
+Resumed model transfers check the final HTTP Content-Range against the exact registered suffix, roll back unexpected appended bytes, and still require full SHA-256 and size verification before publication. Late cancellation does not hide a committed model operation. Hybrid promotion for preserved placeholders now requires no regression in the existing number, acronym or line-break checks. These are structural heuristics, not semantic rankings. Live transfer verification remains pending.
+
+[Build #15](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47033784862) passed, including the native Marian candidate smoke. [Exact candidate manifest and measured results](docs/model-candidates.md) are recorded; the candidate remains development-only. [Preview artifact](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47033784862/artifacts/15684642109) (21,904,514 compressed bytes).
