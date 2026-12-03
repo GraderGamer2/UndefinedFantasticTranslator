@@ -31,7 +31,7 @@ devtest split from https://huggingface.co/datasets/openlanguagedata/flores_plus
 Select corresponding row IDs for eng_Latn, ind_Latn, jpn_Jpan, deu_Latn,
 nob_Latn and nno_Latn (consult the revision-specific language metadata).
 Export corresponding source and target reference columns to aligned plain
-text offline; no dataset is bundled or automatically fetched. Record revision,
+text offline using the development utility described below; no dataset is bundled or automatically fetched. Record revision,
 split, IDs, directions, model digests, program commit, hardware and settings.
 Norwegian is NMT-only with the current LLM registry. Compare reciprocal
 directions where supported. For other genres use independently reviewed
@@ -49,3 +49,41 @@ Errors and incomplete hybrid rows are counted and cause a nonzero exit code.
 The reported scores are overlap metrics, not semantic confidence or evidence
 of correctness. BLEU, COMET and independent bilingual error assessment remain
 separate future work. Do not choose the production default from the smoke rows.
+
+
+## Pinned FLORES+ v5 export (development only)
+
+The publisher's dataset is gated. Review and personally accept the terms at
+https://huggingface.co/datasets/openlanguagedata/flores_plus before obtaining
+an authorized local Git checkout. Do not commit or publish reference text.
+The exporter does not access the network or credentials. It verifies the
+full supplied Git commit and reads its exact devtest JSONL blobs (or verifies
+locally materialized LFS files against their pinned SHA-256 pointers).
+It checks the split, ISO language/script, empty variant, unique IDs and
+all 1012 rows per language; joins by ID rather than input file order.
+It writes private source.txt, reference.txt and manifest.json to a new output
+directory, including attribution, revision, IDs and input/output digests.
+The checkout's upstream authenticity still needs independent verification.
+Use an external private directory, not the repo or artifact output.
+
+    python3 -B tools/export_flores.py --accept-dataset-terms --checkout /path/to/authorized/flores_plus --revision FULL_40_HEX_COMMIT --source en --target id --output /private/new-evaluation-directory
+
+Use a revision that contains the v5 JSONL format; earlier Parquet formats
+are intentionally not accepted. App code zh-Hans maps to FLORES+ cmn_Hans,
+not NLLB's zho_Hans. The normal Bokmal variant is selected, not Radical
+Bokmal. Python is development-only, standard library only, not packaged.
+
+For the same aligned English-to-Indonesian files, compare the actual runtime
+with the optional final CLI argument nllb or marian-en-id:
+
+    ./build/uft_benchmark --accept-model-terms nmt en id /private/new-evaluation-directory/source.txt /private/new-evaluation-directory/reference.txt 2 Q4_K_M 0 nllb
+    ./build/uft_benchmark --accept-model-terms nmt en id /private/new-evaluation-directory/source.txt /private/new-evaluation-directory/reference.txt 2 Q4_K_M 0 marian-en-id
+
+Install each model explicitly first. Both run the same controller/adapter
+path and identical benchmark timing, structural checks and metric. The
+reported warm_median_request_ms excludes the first request (which includes
+model loading); the existing median includes all requests. Neither statistic
+excludes failed rows; coverage and failures are reported separately. The
+hybrid warm metric still includes per-request model loads. Full FLORES+
+evaluation and external metric parity remain pending; no gated data was
+retrieved in this batch.

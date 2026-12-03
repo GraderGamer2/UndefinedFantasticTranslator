@@ -86,8 +86,8 @@ void print_score(const char* name,const Chrf& score,std::size_t total){
 int main(int argc,char** argv){
     ::umask(0077);
     try{
-        if(argc!=10||std::string_view(argv[1])!="--accept-model-terms"){
-            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS\n";
+        if((argc!=10&&argc!=11)||std::string_view(argv[1])!="--accept-model-terms"){
+            std::cerr<<"Usage: uft_benchmark --accept-model-terms nmt|llm|hybrid SOURCE TARGET SOURCE.txt REF.txt THREADS QUANT GPU_LAYERS [nllb|marian-en-id]\n";
             return 2;
         }
         Request r;
@@ -95,6 +95,11 @@ int main(int argc,char** argv){
         if(mode=="nmt")r.mode=Mode::nmt;else if(mode=="llm")r.mode=Mode::llm;else if(mode=="hybrid")r.mode=Mode::hybrid;else throw std::runtime_error("Unknown evaluation mode.");
         r.source=argv[3];r.target=argv[4];r.resources.cpu_threads=integer(argv[7],1,16);
         r.resources.llm_quant=argv[8];r.resources.gpu_layers=integer(argv[9],0,16);
+        const std::string_view nmt_model=argc==11?argv[10]:"nllb";
+        if(nmt_model=="marian-en-id"){
+            if(r.mode==Mode::llm||r.source!="en"||r.target!="id")throw std::runtime_error("Marian benchmark requires NMT or hybrid English to Indonesian.");
+            r.resources.nmt_model=NmtModel::marian_en_id;
+        }else if(nmt_model!="nllb")throw std::runtime_error("Unknown NMT model.");
         if(r.source==r.target||!hymt::model(r.resources.llm_quant))throw std::runtime_error("Invalid language pair or quantization.");
         if(r.mode==Mode::nmt&&r.resources.gpu_layers!=0)throw std::runtime_error("NMT is CPU-only.");
         auto source=lines(argv[5]),refs=lines(argv[6]);
@@ -105,7 +110,7 @@ int main(int argc,char** argv){
         Storage storage(home);storage.redirect_caches();Lock lock(storage.root()/"State/instance.lock");
         std::unique_ptr<Engine> nmt,llm;
 #ifdef UFT_HAVE_NMT
-        nmt=std::make_unique<NllbEngine>(catalog::installed(storage.root(),0));
+        nmt=std::make_unique<NllbEngine>(catalog::installed(storage.root(),0),catalog::installed(storage.root(),catalog::marian_index));
 #endif
 #ifdef UFT_HAVE_LLM
         llm=std::make_unique<HyMtEngine>(storage.root()/"Models/LLM");
@@ -136,6 +141,9 @@ int main(int argc,char** argv){
         if(nmt)nmt->unload();
         if(llm)llm->unload();
         const auto first=latency.front();
+        auto warm=latency;
+        warm.erase(warm.begin());
+        std::sort(warm.begin(),warm.end());
         std::sort(latency.begin(),latency.end());
         double total_ms=0;for(auto ms:latency)total_ms+=ms;
         const auto mid=latency.size()/2;
@@ -143,12 +151,13 @@ int main(int argc,char** argv){
         struct rusage usage{};
         std::cout<<std::fixed<<std::setprecision(3)
                  <<"metric=uft-chrf2-v1|char:6|beta:2|case:mixed|space:no|effective:yes|refs:1\n"
-                 <<"mode="<<mode<<"\nsource="<<r.source<<"\ntarget="<<r.target
+                 <<"mode="<<mode<<"\nnmt_model="<<nmt_model<<"\nsource="<<r.source<<"\ntarget="<<r.target
                  <<"\nthreads="<<r.resources.cpu_threads<<"\nquant="<<r.resources.llm_quant
                  <<"\ngpu_layers_requested="<<r.resources.gpu_layers<<"\nrows="<<source.size()
                  <<"\nfailed="<<failed<<"\nincomplete_hybrid="<<incomplete<<"\nstructural_flags="<<flagged
                  <<"\nnmt_selected="<<nmt_selected<<"\nllm_selected="<<llm_selected
                  <<"\nfirst_request_ms="<<first<<"\nmedian_request_ms="<<median<<"\ntotal_request_ms="<<total_ms<<'\n';
+        if(!warm.empty())std::cout<<"warm_median_request_ms="<<(warm.size()%2?warm[warm.size()/2]:(warm[warm.size()/2-1]+warm[warm.size()/2])*0.5)<<'\n';
         if(::getrusage(RUSAGE_SELF,&usage)==0)std::cout<<"process_peak_rss_kib="<<usage.ru_maxrss<<'\n';
         print_score("primary",primary,source.size());
         if(r.mode==Mode::hybrid){print_score("paired_nmt",nmt_paired,source.size());print_score("paired_llm",llm_paired,source.size());}

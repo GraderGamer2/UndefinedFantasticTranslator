@@ -72,6 +72,8 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFT_NMT=ON -DUFT_DETECTION=ON -DUFT_LLM=ON -DUFT_MODELS=ON -DUFT_BENCHMARK=ON -DUFT_LLAMA_SOURCE_DIR="$RUNNER_TEMP/llama" -DCMAKE_PREFIX_PATH="$CT2_PREFIX" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Compile
         run: cmake --build build --parallel 2
+      - name: Test offline reference export (synthetic fixtures only)
+        run: python3 -B tests/test_export_flores.py
       - name: Test core and missing-model handling
         run: ctest --test-dir build --output-on-failure --verbose
       - name: Real-model inference smoke test (explicit opt-in)

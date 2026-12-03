@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Aligned multilingual benchmark preparation (unreleased)
+
+- Build #18 passed all 13 offline tests, real NLLB smoke, native Marian interrupted transfer (2,986,198 retained partial bytes), exact resume/integrity verification, inference and removal, and AppImage packaging. Artifact 15686186436 (21,858,629 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47035821838 .
+- Add development-only standard-library Python exporter for authorized local FLORES+ v5 JSONL Git checkouts: immutable full commit, bounded Git blobs and verified local LFS payloads, explicit split/language/script/variant and 1012-row validation, unique ID alignment, private new output directory and provenance manifest. No automatic network, credentials, dataset publication or app runtime dependency. Gated data not acquired; real external benchmark remains pending.
+- Add synthetic exporter regressions to CI. All five local Python tests passed, including full synthetic 1,012-row pinned Git/LFS export, ID alignment, corruption and overwrite refusal; exact exporter and test blob hashes verified. Extend native benchmark with explicit NLLB/Marian selection and warm median excluding first request; same runtime path/measurement for both models, original CLI remains compatible. Integrated compile/test pending.
+
+
 ## 2026-12-03 — Redirect-safe model transfer and live resume regression (unreleased)
 
 - Build #17 failed only at the new live Marian runtime/model-manager smoke: libcurl returned "Maximum file size exceeded". Compilation, all 13 offline CTest cases, real NLLB smoke and benchmark succeeded; packaging was skipped. https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47035004478 .
