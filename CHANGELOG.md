@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Bounded model verification and initial privacy audit (unreleased)
+
+- Build #22 passed all 15 native regressions, real NLLB smoke and packaging; artifact 15688837011 (21,860,999 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47041874174 .
+- Share a bounded Linux descriptor reader between native NMT and LLM SHA-256 verification: O_NOFOLLOW/O_NONBLOCK/O_CLOEXEC, exact size, regular file, read at most registered bytes plus EOF probe, cancellation, before/after identity/timestamp checks. No checksum caching or model precision changes. Same-user changes after verification are not prevented.
+- Enforce NMT cumulative output cap before append; move prepared token vector into a one-item batch rather than copying via initializer_list, avoid repeat tokenization of memoized segmented spans. No beam/sampling changes. Added standalone reader regression covering malformed size, symlink/FIFO, growth, replacement, cancellation and multi-chunk exact read. Standalone asset-reader regression passed locally with GCC 14.2/C++23/O3/Zen 3/LTO; exact tested Git blob hashes verified. Integrated CI pending; target performance not measured.
+- Initial source/CI privacy and dependency audit in docs/privacy-audit.md. Pinned llama_log_set forwards to GGML; host GTK transitively links X11 libraries but GDK remains Wayland-only. Dynamic desktop filesystem/network/idle and ABI verification remain pending. No new runtime dependencies.
+
+
 ## 2026-12-03 — Language-sensitive decimal verification (unreleased)
 
 - Build #21 passed all 14 native regressions, TranslateGemma probe compilation, NLLB smoke and packaging; artifact 15686969429 (21,835,640 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47040320223 . Actual TranslateGemma weights and parity remain unverified.

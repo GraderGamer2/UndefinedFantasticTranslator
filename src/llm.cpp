@@ -1,6 +1,7 @@
 #include "llm.hpp"
 #include "llm_registry.hpp"
 #include "segmentation.hpp"
+#include "asset_reader.hpp"
 #include <limits>
 #include <llama.h>
 #include <ggml-backend.h>
@@ -8,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <fstream>
 #include <stdexcept>
 #include <utility>
 
@@ -30,18 +30,12 @@ struct Backend {
     ~Backend() { llama_backend_free(); }
 };
 void verify(const fs::path& path, const hymt::Model& asset, std::stop_token stop) {
-    if (!fs::is_regular_file(fs::symlink_status(path))) throw std::runtime_error("Install the selected official HY-MT GGUF in Models/LLM; see README.");
-    if (fs::file_size(path) != asset.size) throw std::runtime_error("Invalid registered GGUF size.");
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("Cannot open GGUF.");
     std::unique_ptr<GChecksum, decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256), g_checksum_free);
     if (!hash) throw std::runtime_error("Cannot initialize model verification.");
-    std::array<char, 128 * 1024> buffer{};
-    while (in.read(buffer.data(), buffer.size()) || in.gcount() > 0) {
-        check(stop);
-        g_checksum_update(hash.get(), reinterpret_cast<const guchar*>(buffer.data()), in.gcount());
-    }
-    if (in.bad() || !in.eof() || asset.sha256 != g_checksum_get_string(hash.get()))
+    asset_reader::read_exact(path,asset.size,[&]{check(stop);},[&](std::string_view bytes){
+        g_checksum_update(hash.get(),reinterpret_cast<const guchar*>(bytes.data()),static_cast<gssize>(bytes.size()));
+    });
+    if (asset.sha256 != g_checksum_get_string(hash.get()))
         throw std::runtime_error("GGUF checksum mismatch; only the registered translation model is accepted.");
 }
 std::size_t token_count(const llama_vocab* vocab,std::string_view text,bool special){

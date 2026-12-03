@@ -1,13 +1,13 @@
 #include "nmt.hpp"
 #include "model_catalog.hpp"
 #include "segmentation.hpp"
+#include "asset_reader.hpp"
 #include <ctranslate2/translator.h>
 #include <ctranslate2/logging.h>
 #include <sentencepiece_processor.h>
 #include <glib.h>
 #include <algorithm>
 #include <array>
-#include <fstream>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
@@ -39,22 +39,15 @@ void verify(const fs::path& dir, std::span<const Asset> assets, std::stop_token 
         if (std::none_of(assets.begin(), assets.end(), [&](const Asset& a) { return item.path().filename() == a.name; }))
             throw std::runtime_error("Unexpected model file; use the exact approved package.");
     }
-    // Reused buffer and streaming digest keep verification memory bounded.
-    std::array<char, 128 * 1024> buffer{};
     for (const auto& asset : assets) {
         check_stop(stop);
         const auto path = dir / asset.name;
-        if (!fs::is_regular_file(fs::symlink_status(path)) || fs::file_size(path) != asset.size)
-            throw std::runtime_error(std::string("Missing or invalid model asset: ") + asset.name);
-        std::ifstream input(path, std::ios::binary);
-        if (!input) throw std::runtime_error("Cannot read model asset.");
         std::unique_ptr<GChecksum, decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256), g_checksum_free);
         if (!hash) throw std::runtime_error("Cannot initialize model verification.");
-        while (input.read(buffer.data(), buffer.size()) || input.gcount() > 0) {
-            check_stop(stop);
-            g_checksum_update(hash.get(), reinterpret_cast<const guchar*>(buffer.data()), input.gcount());
-        }
-        if (input.bad() || !input.eof() || std::string_view(g_checksum_get_string(hash.get())) != asset.sha)
+        asset_reader::read_exact(path,asset.size,[&]{check_stop(stop);},[&](std::string_view bytes){
+            g_checksum_update(hash.get(),reinterpret_cast<const guchar*>(bytes.data()),static_cast<gssize>(bytes.size()));
+        });
+        if (std::string_view(g_checksum_get_string(hash.get())) != asset.sha)
             throw std::runtime_error(std::string("Model integrity check failed: ") + asset.name);
     }
 }
@@ -120,6 +113,11 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
         auto& target_tokenizer=marian?*impl_->target_tokenizer:impl_->tokenizer;
         std::string output;
         output.reserve(request.text.size());
+        constexpr std::size_t output_limit=2*1024*1024;
+        auto append=[&](std::string_view bytes){
+            if(bytes.size()>output_limit-output.size())throw std::runtime_error("Translation exceeds the bounded output size.");
+            output.append(bytes);
+        };
         // Identical independent line bodies have the same language pair, model and decoding settings.
         // Store only this request's results, never a cross-request cache or history.
         std::unordered_map<std::string_view,std::string> memo;
@@ -144,12 +142,16 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
         };
         auto render=[&](std::string_view body,std::vector<std::string> pieces){
             check_stop(stop);
-            if(const auto found=memo.find(body);found!=memo.end()){output.append(found->second);return;}
+            if(const auto found=memo.find(body);found!=memo.end()){append(found->second);return;}
             if(pieces.empty()||pieces.size()>510)throw std::runtime_error("Invalid segment token budget.");
             // NLLB uses a source language prefix; the pinned Marian package uses pieces + EOS.
             if(!marian)pieces.insert(pieces.begin(), src);
             pieces.emplace_back("</s>");
-            auto batch = impl_->translator->translate_batch({std::move(pieces)}, prefix, opts);
+            // initializer_list elements are const and copy the token vector.
+            // Build one owned batch explicitly and move the prepared tokens.
+            std::vector<std::vector<std::string>> input_batch;
+            input_batch.emplace_back(std::move(pieces));
+            auto batch = impl_->translator->translate_batch(input_batch, prefix, opts);
             check_stop(stop);
             if (batch.size() != 1 || batch[0].hypotheses.empty())
                 throw std::runtime_error("Translation engine returned no candidate.");
@@ -170,7 +172,7 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
             std::string decoded;
             if (!target_tokenizer.Decode(tokens, &decoded).ok() || decoded.empty() || !quality::valid_utf8(decoded))
                 throw std::runtime_error("Target detokenization failed.");
-            output.append(decoded);
+            append(decoded);
             if(memo.size()<64 && decoded.size()<=256*1024-memo_bytes) {
                 memo_bytes+=decoded.size();
                 memo.emplace(body,std::move(decoded));
@@ -182,12 +184,12 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
             const auto last = end == std::string::npos ? request.text.size() : end;
             auto line = std::string_view(request.text).substr(pos, last-pos);
             const auto start = line.find_first_not_of(" \t");
-            if (start == std::string_view::npos) output.append(line);
+            if (start == std::string_view::npos) append(line);
             else {
                 const auto tail = line.find_last_not_of(" \t");
                 auto body = line.substr(start, tail-start+1);
-                output.append(line.substr(0,start));
-                if(const auto found=memo.find(body);found!=memo.end())output.append(found->second);
+                append(line.substr(0,start));
+                if(const auto found=memo.find(body);found!=memo.end())append(found->second);
                 else {
                     auto pieces=encode(body);
                     if(pieces.size()<=510)render(body,std::move(pieces));
@@ -197,24 +199,23 @@ Result NllbEngine::translate(const Request& request, std::stop_token stop, const
                         const auto chunks=segmentation::plan(body,510,[&](std::string_view part){return encode(part).size();});
                         for(std::size_t i=0;i<chunks.size();++i){
                             const auto& part=chunks[i];
-                            render(part.text,encode(part.text));
-                            output.append(part.separator);
+                            if(const auto found=memo.find(part.text);found!=memo.end())append(found->second);
+                            else render(part.text,encode(part.text));
+                            append(part.separator);
                             if(part.separator.empty()&&i+1<chunks.size()&&request.target!="ja"&&request.target!="zh-Hans")
-                                output.push_back(' ');
-                            if(output.size()>2*1024*1024)throw std::runtime_error("Translation exceeds the bounded output size.");
+                                append(" ");
                             if(progress)progress(static_cast<double>(pos+start+(part.text.data()-body.data())+part.text.size())/request.text.size());
                         }
                     }
                 }
-                output.append(line.substr(tail+1));
+                append(line.substr(tail+1));
             }
             pos = last;
             if (pos < request.text.size()) {
-                output.push_back(request.text[pos++]);
+                append(std::string_view(request.text).substr(pos++,1));
                 if (output.back() == '\r' && pos < request.text.size() && request.text[pos] == '\n')
-                    output.push_back(request.text[pos++]);
+                    append(std::string_view(request.text).substr(pos++,1));
             }
-            if(output.size()>2*1024*1024)return fail("Translation exceeds the bounded output size; use smaller sections.");
             if (progress) progress(static_cast<double>(pos) / request.text.size());
         }
         Result r;
