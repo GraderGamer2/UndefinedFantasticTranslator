@@ -91,3 +91,17 @@ retrieved in this batch.
 ## Repeatability diagnostic
 
 With the licensed NLLB package already installed and the GUI closed, run `bash scripts/check-nmt-repeatability.sh build/uft_benchmark`. Only the five project-authored smoke rows are used. It compares exact framed output SHA-256 fingerprints across two fresh default two-thread processes, one one-thread process and two fresh AVX2-limited two-thread processes. CT2_FORCE_CPU_ISA and oneDNN's separate ISA cap are diagnostic overrides, not runtime defaults. The script records CPU identity, input fixture digests, scores, latency and matches/differences; no output text is printed. A digest is not anonymization: do not use the explicit final `--fingerprint` benchmark option on sensitive text or publish private corpus fingerprints. Comparisons are descriptive, not a quality guarantee; same-run matches do not prove cross-host repeatability. The previous 83.613/86.501 chrF2 variation is unresolved. CI runs this only for a commit with [nmt-repeat] and the real-model smoke opt-in, using the same already downloaded model.
+
+### Build #25 controlled result
+
+Run https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47047230638 used an Intel Xeon 6975P-C. Five smoke rows; exact output fingerprints matched within each group:
+
+| Configuration | chrF2 | Fingerprint group |
+|---|---:|---|
+| Default A, 2 threads | 86.501 | A |
+| Default B, 2 threads | 86.501 | A |
+| Default, 1 thread | 86.501 | A |
+| CT2 and oneDNN AVX2 caps A, 2 threads | 83.613 | B |
+| CT2 and oneDNN AVX2 caps B, 2 threads | 83.613 | B |
+
+A = a8ec76cc87702920c9038c7aad46a826d6ed7a4cc1c6cc9963ff6e13f604e8e3; B = ab920baec80e78ed0a450b5397717f2a4f6e54f912ffcb0df5dd963e3d1a5c5e. This reproduces the historical score pair by changing the combined ISA settings on a single host. It does not isolate CT2 vs oneDNN, prove all earlier score differences have the same cause, establish representative accuracy, or measure Ryzen 7735HS. No production ISA override. Use consistent hardware, model, backend and fixture fingerprints for optimization comparisons.

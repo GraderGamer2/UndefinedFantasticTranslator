@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Offline catalog filters and reproducibility findings (unreleased)
+
+- Build #25 passed 17 native regression tests, headless startup and real NLLB smoke; artifact 15691301504 (21,841,246 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47047230638 . On a single Xeon 6975P-C runner, exact fingerprints matched across default two-thread repetitions and one thread (chrF2 86.501); both combined CT2/oneDNN AVX2-capped repetitions matched one another but differed from default (83.613). This reproduces both historic scores; individual backend attribution and Ryzen results remain unverified. No inference parameter change.
+- Add offline catalog text/family/directional language filters, including potential Auto source compatibility. Stable catalog indices survive filtered list position changes; hidden selection cleared, no silent switch. License and removal confirmations reset when the visible list changes. Native actions and asynchronous picker use mapped model indices. Online search remains explicit and bounded; no extra networking, model loading, dependencies, automatic admission or persistence.
+- Add model-independent catalog filter regression target; all 20 assertions passed locally with GCC 14.2/C++23/O3/Zen 3/LTO, and all four local source/header blob hashes matched the staged Git tree. Integrated CI and actual Wayland behavior pending. Broader online discovery/pagination and graphical startup usability remain open.
+
+
 ## 2026-12-03 — Startup diagnostics and reproducibility instrumentation (unreleased)
 
 - Build #24 passed all 16 regressions and live Marian download/resume, local import/cancel/duplicate rejection/inference/removal; artifact 15689854035 (21,836,301 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47046341922 . NLLB five-row chrF2 returned to 86.501; cause of earlier score variation remains unverified.

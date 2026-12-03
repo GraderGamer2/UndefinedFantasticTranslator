@@ -6,6 +6,7 @@
 #ifdef UFT_HAVE_MODELS
 #include "model_manager.hpp"
 #include "model_catalog.hpp"
+#include "catalog_filter.hpp"
 #endif
 #ifdef UFT_HAVE_NMT
 #include "nmt.hpp"
@@ -79,6 +80,11 @@ struct Ui {
     unsigned operation_id = 0;
 #ifdef UFT_HAVE_MODELS
     uft::ModelManager manager;
+    uft::catalog::VisibleModels visible_models=uft::catalog::matching(uft::catalog::Family::all,false,"","");
+    GtkDropDown* model_family{};
+    GtkCheckButton* model_pair_only{};
+    GtkEntry* catalog_query{};
+    bool rebuilding_catalog=false;
 #endif
     bool busy = false;
     bool closing = false;
@@ -343,10 +349,16 @@ struct ModelProgress {
     ModelProgress(GtkWindow* w,unsigned i,int p):id(i),percent(p){g_weak_ref_init(&window,G_OBJECT(w));}
     ~ModelProgress(){g_weak_ref_clear(&window);}
 };
+std::size_t selected_model(const Ui& u){
+    return u.visible_models.at(gtk_drop_down_get_selected(u.model_choice));
+}
 enum class ModelAction { search, inspect, download, remove, import_gguf, import_directory };
 void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
     if(u.busy||u.chooser_open)return;
-    const auto index=gtk_drop_down_get_selected(u.model_choice);
+    const auto index=selected_model(u);
+    if(action!=ModelAction::search&&!uft::catalog::valid(index)){
+        gtk_label_set_text(u.model_status,"Select a visible registered model first.");return;
+    }
     const bool accepted=gtk_check_button_get_active(u.model_license);
     if((action==ModelAction::download||action==ModelAction::import_gguf||action==ModelAction::import_directory)&&!accepted) {
         gtk_label_set_text(u.model_status,"Read the selected model license and confirm eligibility first.");return;
@@ -407,32 +419,61 @@ void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
     gtk_label_set_text(u.status,"Model operation in progress. Cancel is available.");
 }
 void model_coverage(Ui& u) {
-    const auto index=gtk_drop_down_get_selected(u.model_choice);
-    if(!uft::catalog::valid(index))return;
+    const auto index=selected_model(u);
     const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
-    const bool explicit_pair=from>0&&from<language_count&&to<language_count-1&&from!=to+1;
-    const bool supported=explicit_pair&&(index==0||(index==uft::catalog::marian_index?from==1&&to==1:
-        (uft::hymt::language(language_codes[from])&&uft::hymt::language(language_codes[to+1]))));
+    const std::string prefix=std::to_string(u.visible_models.count)+" registered model variants match. ";
+    if(!uft::catalog::valid(index)){
+        gtk_label_set_text(u.model_coverage,(prefix+"Select a model, or broaden the filters.").c_str());return;
+    }
+    const bool supported=from<language_count&&to<language_count-1&&
+        uft::catalog::supports_pair(index,language_codes[from],language_codes[to+1]);
     std::string info=index==0?
         "NLLB: English, Indonesian, Japanese, German, Norwegian (both), Chinese, Korean, Arabic, French, Spanish.":
         index==uft::catalog::marian_index?"OPUS-MT: English to Indonesian only; experimental.":
         "HY-MT: English, Indonesian, Japanese, German, Chinese, Korean, Arabic, French, Spanish. Norwegian unsupported.";
-    info+=supported?" Selected pair supported.":" Selected pair unsupported or not explicit.";
-    gtk_label_set_text(u.model_coverage,info.c_str());
+    info+=supported?(from==0?" Possible source support; automatic detection must confirm.":" Selected pair supported."):
+        " Selected pair unsupported.";
+    gtk_label_set_text(u.model_coverage,(prefix+info).c_str());
+}
+void refresh_catalog(Ui& u){
+    if(u.rebuilding_catalog)return;
+    const auto old=selected_model(u);
+    const auto from=gtk_drop_down_get_selected(u.from),to=gtk_drop_down_get_selected(u.to);
+    const auto family=static_cast<uft::catalog::Family>(gtk_drop_down_get_selected(u.model_family));
+    const auto next=uft::catalog::matching(family,gtk_check_button_get_active(u.model_pair_only),
+        from<language_count?language_codes[from]:"",
+        to<language_count-1?language_codes[to+1]:"",
+        gtk_editable_get_text(GTK_EDITABLE(u.catalog_query)));
+    bool identical=next.count==u.visible_models.count;
+    for(std::size_t i=0;identical&&i<next.count;++i)identical=next.at(i)==u.visible_models.at(i);
+    if(!identical){
+        u.rebuilding_catalog=true;
+        auto* rows=gtk_string_list_new(nullptr);
+        for(std::size_t i=0;i<next.count;++i)gtk_string_list_append(rows,uft::catalog::labels[next.at(i)]);
+        u.visible_models=next;
+        gtk_drop_down_set_model(u.model_choice,G_LIST_MODEL(rows));
+        g_object_unref(rows);
+        const auto pos=next.position(old);
+        gtk_drop_down_set_selected(u.model_choice,pos==uft::catalog::no_model?GTK_INVALID_LIST_POSITION:static_cast<guint>(pos));
+        u.rebuilding_catalog=false;
+        gtk_check_button_set_active(u.model_license,FALSE);
+        gtk_check_button_set_active(u.remove_confirm,FALSE);
+    }
+    model_coverage(u);
 }
 void choose_local(GtkButton*,gpointer data) {
     auto& u=*static_cast<Ui*>(data);
     if(u.busy||u.chooser_open)return;
-    const auto index=gtk_drop_down_get_selected(u.model_choice);
+    const auto index=selected_model(u);
     if(!uft::catalog::valid(index)||!gtk_check_button_get_active(u.model_license)){
         gtk_label_set_text(u.model_status,"Select a registered model and accept its terms first.");return;
     }
     const bool folder=uft::catalog::directory_model(index);
     struct Choice {
         GWeakRef window;
-        unsigned index;
+        std::size_t index;
         bool folder;
-        Choice(GtkWindow* w,unsigned i,bool f):index(i),folder(f){g_weak_ref_init(&window,G_OBJECT(w));}
+        Choice(GtkWindow* w,std::size_t i,bool f):index(i),folder(f){g_weak_ref_init(&window,G_OBJECT(w));}
         ~Choice(){g_weak_ref_clear(&window);}
     };
     auto* choice=new Choice(u.window,index,folder);
@@ -450,7 +491,7 @@ void choose_local(GtkButton*,gpointer data) {
             auto* state=static_cast<Ui*>(g_object_get_data(G_OBJECT(w),"uft-ui"));
             if(state){
                 state->chooser_open=false;
-                if(file&&!state->busy&&gtk_drop_down_get_selected(state->model_choice)==choice->index){
+                if(file&&!state->busy&&selected_model(*state)==choice->index){
                     gchar* path=g_file_get_path(file);
                     if(path&&g_file_is_native(file))model_action(*state,choice->folder?ModelAction::import_directory:ModelAction::import_gguf,std::filesystem::path(path));
                     else gtk_label_set_text(state->model_status,"Only local filesystem models are supported.");
@@ -626,7 +667,19 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_entry_set_max_length(u->search,128);
     gtk_widget_set_hexpand(GTK_WIDGET(u->search),TRUE);
     gtk_box_append(GTK_BOX(search_row),GTK_WIDGET(u->search));
-    button(search_row,"Search",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::search);}),u);
+    button(search_row,"Search Hugging Face",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::search);}),u);
+    auto* filters=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(models_box),filters);
+    u->catalog_query=GTK_ENTRY(gtk_entry_new());
+    gtk_entry_set_placeholder_text(u->catalog_query,"Filter registered models (offline)");
+    gtk_entry_set_max_length(u->catalog_query,128);
+    gtk_widget_set_hexpand(GTK_WIDGET(u->catalog_query),TRUE);
+    gtk_box_append(GTK_BOX(filters),GTK_WIDGET(u->catalog_query));
+    const char* families[]={"All families","NMT","LLM",nullptr};
+    u->model_family=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(families));
+    gtk_box_append(GTK_BOX(filters),GTK_WIDGET(u->model_family));
+    u->model_pair_only=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Selected languages only"));
+    gtk_box_append(GTK_BOX(filters),GTK_WIDGET(u->model_pair_only));
     u->model_choice=GTK_DROP_DOWN(gtk_drop_down_new_from_strings(uft::catalog::dropdown.data()));
     gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_choice));
     u->model_coverage=GTK_LABEL(gtk_label_new(""));
@@ -649,12 +702,15 @@ void activate(GtkApplication* app, gpointer data) {
     button(model_actions,"Remove",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::remove);}),u);
     g_signal_connect(u->model_choice,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){
         auto* s=static_cast<Ui*>(p);
+        if(s->rebuilding_catalog)return;
         gtk_check_button_set_active(s->model_license,FALSE);
         gtk_check_button_set_active(s->remove_confirm,FALSE);
         model_coverage(*s);
     }),u);
-    for(auto* selector:{u->from,u->to})g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){model_coverage(*static_cast<Ui*>(p));}),u);
-    model_coverage(*u);
+    for(auto* selector:{u->from,u->to,u->model_family})g_signal_connect(selector,"notify::selected",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);
+    g_signal_connect(u->catalog_query,"changed",G_CALLBACK(+[](GtkEditable*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);
+    g_signal_connect(u->model_pair_only,"toggled",G_CALLBACK(+[](GtkCheckButton*,gpointer p){refresh_catalog(*static_cast<Ui*>(p));}),u);
+    refresh_catalog(*u);
     u->model_status=GTK_LABEL(gtk_label_new("No network request until Search or Download is clicked."));
     gtk_label_set_wrap(u->model_status,TRUE);gtk_label_set_xalign(u->model_status,0);
     gtk_box_append(GTK_BOX(models_box),GTK_WIDGET(u->model_status));
