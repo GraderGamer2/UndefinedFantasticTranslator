@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Verified local NMT folder imports (unreleased)
+
+- Build #23 passed 16 native regressions and real NLLB smoke; artifact 15689733614 (21,873,225 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47043673218 . Five-row chrF2 83.613 versus 86.501 in #22; variation cause unverified, no quality-parity claim.
+- Add explicit local NLLB/Marian directory import with exact catalog asset set, bounded descriptor reads and SHA-256, private unique staging, per-file and directory sync, cancellation, atomic no-replace publish, source preservation. Post-publish directory sync failure reports installed with uncertain crash durability. No network, no new dependencies; abrupt process termination may leave staging. Existing partial downloads untouched.
+- Unified native model picker selects a folder for NMT or file for GGUF, preserving explicit license confirmation and weak-window completion. Offline negative tests and live Marian cancel/import/retranslate/remove smoke reuse existing download fixture; integrated CI and actual desktop picker pending.
+
 ## 2026-12-03 — Bounded model verification and initial privacy audit (unreleased)
 
 - Build #22 passed all 15 native regressions, real NLLB smoke and packaging; artifact 15688837011 (21,860,999 compressed bytes): https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47041874174 .

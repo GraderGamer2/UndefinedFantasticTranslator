@@ -45,6 +45,29 @@ int main(){
         check(!manager.download(1,true,{},{}).error.empty());
         check(std::filesystem::file_size(outside)==4);
         std::filesystem::remove(partial);
+        const auto dir=std::filesystem::path(tmp)/"local";
+        std::filesystem::create_directory(dir);
+        check(!manager.import_directory(1,dir,true,{},{}).error.empty());
+        check(!manager.import_directory(0,dir,false,{},{}).error.empty());
+        check(!manager.import_directory(0,dir,true,{},{}).error.empty());
+        check(manager.import_directory(0,dir,true,stop.get_token(),{}).cancelled);
+        std::filesystem::create_directory_symlink(dir,std::filesystem::path(tmp)/"linked");
+        check(!manager.import_directory(0,std::filesystem::path(tmp)/"linked",true,{},{}).error.empty());
+        std::ofstream(dir/"unexpected")<<"keep";
+        check(!manager.import_directory(0,dir,true,{},{}).error.empty());
+        check(std::filesystem::exists(dir/"unexpected"));
+        std::filesystem::remove(dir/"unexpected");
+        // All sizes match, but metadata contents are invalid. The first
+        // checksum failure must remove private staging and preserve source.
+        for(const auto& a:uft::catalog::marian_assets){
+            std::ofstream(dir/a.name,std::ios::binary).put('\0');
+            std::filesystem::resize_file(dir/a.name,a.size);
+        }
+        check(!manager.import_directory(uft::catalog::marian_index,dir,true,{},{}).error.empty());
+        check(!std::filesystem::exists(uft::catalog::installed(storage.root(),uft::catalog::marian_index)));
+        for(const auto& e:std::filesystem::directory_iterator(storage.root()/"Models/NMT"))
+            check(!e.path().filename().string().starts_with(".uft-directory-import."));
+        for(const auto& a:uft::catalog::marian_assets)check(std::filesystem::file_size(dir/a.name)==a.size);
         const auto nmt=uft::catalog::installed(storage.root(),0);
         std::filesystem::create_directory(nmt);
         std::ofstream(nmt/"unexpected")<<"keep";

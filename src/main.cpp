@@ -340,12 +340,12 @@ struct ModelProgress {
     ModelProgress(GtkWindow* w,unsigned i,int p):id(i),percent(p){g_weak_ref_init(&window,G_OBJECT(w));}
     ~ModelProgress(){g_weak_ref_clear(&window);}
 };
-enum class ModelAction { search, inspect, download, remove, import_gguf };
+enum class ModelAction { search, inspect, download, remove, import_gguf, import_directory };
 void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
     if(u.busy||u.chooser_open)return;
     const auto index=gtk_drop_down_get_selected(u.model_choice);
     const bool accepted=gtk_check_button_get_active(u.model_license);
-    if((action==ModelAction::download||action==ModelAction::import_gguf)&&!accepted) {
+    if((action==ModelAction::download||action==ModelAction::import_gguf||action==ModelAction::import_directory)&&!accepted) {
         gtk_label_set_text(u.model_status,"Read the selected model license and confirm eligibility first.");return;
     }
     if(action==ModelAction::remove&&!gtk_check_button_get_active(u.remove_confirm)) {
@@ -385,6 +385,7 @@ void model_action(Ui& u, ModelAction action, std::filesystem::path local={}) {
             },msg,[](gpointer p){delete static_cast<ModelProgress*>(p);});
         };
         if(action==ModelAction::import_gguf)return state->manager.import_gguf(index,local,accepted,stop,report);
+        if(action==ModelAction::import_directory)return state->manager.import_directory(index,local,accepted,stop,report);
         return state->manager.download(index,accepted,stop,report);
     };
     if(!u.worker.submit_operation(std::move(operation),[delivery](uft::Result result){
@@ -420,24 +421,27 @@ void choose_local(GtkButton*,gpointer data) {
     auto& u=*static_cast<Ui*>(data);
     if(u.busy||u.chooser_open)return;
     const auto index=gtk_drop_down_get_selected(u.model_choice);
-    if(!uft::catalog::gguf(index)||!gtk_check_button_get_active(u.model_license)){
-        gtk_label_set_text(u.model_status,"Select a GGUF variant and accept its terms first.");return;
+    if(!uft::catalog::valid(index)||!gtk_check_button_get_active(u.model_license)){
+        gtk_label_set_text(u.model_status,"Select a registered model and accept its terms first.");return;
     }
+    const bool folder=uft::catalog::directory_model(index);
     struct Choice {
         GWeakRef window;
         unsigned index;
-        Choice(GtkWindow* w,unsigned i):index(i){g_weak_ref_init(&window,G_OBJECT(w));}
+        bool folder;
+        Choice(GtkWindow* w,unsigned i,bool f):index(i),folder(f){g_weak_ref_init(&window,G_OBJECT(w));}
         ~Choice(){g_weak_ref_clear(&window);}
     };
-    auto* choice=new Choice(u.window,index);
+    auto* choice=new Choice(u.window,index,folder);
     auto* dialog=gtk_file_dialog_new();
-    gtk_file_dialog_set_title(dialog,"Import registered local GGUF");
+    gtk_file_dialog_set_title(dialog,folder?"Import registered local NMT folder":"Import registered local GGUF");
     gtk_file_dialog_set_modal(dialog,TRUE);
     u.chooser_open=true;
-    gtk_file_dialog_open(dialog,u.window,nullptr,+[](GObject* object,GAsyncResult* result,gpointer ptr){
+    const auto complete=+[](GObject* object,GAsyncResult* result,gpointer ptr){
         std::unique_ptr<Choice> choice(static_cast<Choice*>(ptr));
         GError* error=nullptr;
-        auto* file=gtk_file_dialog_open_finish(GTK_FILE_DIALOG(object),result,&error);
+        auto* file=choice->folder?gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(object),result,&error):
+            gtk_file_dialog_open_finish(GTK_FILE_DIALOG(object),result,&error);
         auto* w=g_weak_ref_get(&choice->window);
         if(w){
             auto* state=static_cast<Ui*>(g_object_get_data(G_OBJECT(w),"uft-ui"));
@@ -445,8 +449,8 @@ void choose_local(GtkButton*,gpointer data) {
                 state->chooser_open=false;
                 if(file&&!state->busy&&gtk_drop_down_get_selected(state->model_choice)==choice->index){
                     gchar* path=g_file_get_path(file);
-                    if(path&&g_file_is_native(file))model_action(*state,ModelAction::import_gguf,std::filesystem::path(path));
-                    else gtk_label_set_text(state->model_status,"Only local filesystem GGUF files are supported.");
+                    if(path&&g_file_is_native(file))model_action(*state,choice->folder?ModelAction::import_directory:ModelAction::import_gguf,std::filesystem::path(path));
+                    else gtk_label_set_text(state->model_status,"Only local filesystem models are supported.");
                     g_free(path);
                 } else if(error&&!g_error_matches(error,GTK_DIALOG_ERROR,GTK_DIALOG_ERROR_DISMISSED)&&
                           !g_error_matches(error,G_IO_ERROR,G_IO_ERROR_CANCELLED)){
@@ -457,7 +461,9 @@ void choose_local(GtkButton*,gpointer data) {
         }
         if(file)g_object_unref(file);
         if(error)g_error_free(error);
-    },choice);
+    };
+    if(folder)gtk_file_dialog_select_folder(dialog,u.window,nullptr,complete,choice);
+    else gtk_file_dialog_open(dialog,u.window,nullptr,complete,choice);
     g_object_unref(dialog);
 }
 #endif
@@ -633,7 +639,7 @@ void activate(GtkApplication* app, gpointer data) {
     auto* model_actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
     gtk_box_append(GTK_BOX(models_box),model_actions);
     button(model_actions,"Download / resume",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::download);}),u);
-    button(model_actions,"Import local GGUF",G_CALLBACK(choose_local),u);
+    button(model_actions,"Import local model",G_CALLBACK(choose_local),u);
     button(model_actions,"Verify installed",G_CALLBACK(+[](GtkButton*,gpointer p){model_action(*static_cast<Ui*>(p),ModelAction::inspect);}),u);
     u->remove_confirm=GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Confirm removal"));
     gtk_box_append(GTK_BOX(model_actions),GTK_WIDGET(u->remove_confirm));

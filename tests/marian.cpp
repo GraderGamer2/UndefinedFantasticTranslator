@@ -51,7 +51,28 @@ int main(int argc,char** argv){
         r.source="id";r.target="en";require(!c.translate(r).error.empty());
         r.source="en";r.target="id";r.resources.nmt_model=uft::NmtModel::nllb;
         require(!c.translate(r).error.empty()); // no NLLB fixture, must not silently reuse Marian
+        c.release_models();
+        // Reuse the already downloaded exact package as a local source.
+        const auto local=std::filesystem::path(tmp)/"local-original";
+        std::filesystem::rename(dest,local);
+        std::stop_source import_stop;
+        const auto aborted=manager.import_directory(index,local,true,import_stop.get_token(),[&](double f){
+            if(f>=0.05)import_stop.request_stop();
+        });
+        require(aborted.cancelled&&!std::filesystem::exists(dest));
+        for(const auto& e:std::filesystem::directory_iterator(dest.parent_path()))
+            require(!e.path().filename().string().starts_with(".uft-directory-import."));
+        const auto imported=manager.import_directory(index,local,true,{},{});
+        if(!imported.error.empty())throw std::runtime_error(imported.error);
+        require(!imported.cancelled&&manager.inspect(index,{}).text.starts_with("Installed"));
+        for(const auto& a:uft::catalog::marian_assets)
+            require(std::filesystem::file_size(local/a.name)==a.size);
+        require(!manager.import_directory(index,local,true,{},{}).error.empty());
+        r.resources.nmt_model=uft::NmtModel::marian_en_id;r.text="Good morning.";
+        require(c.translate(r).text==single);
         c.release_models();require(manager.remove(index,{}).error.empty());
+        require(std::filesystem::exists(local/"model.bin"));
+        std::cout<<"marian_local_import=passed\n";
         require(!std::filesystem::exists(uft::catalog::installed(storage.root(),index)));
         std::filesystem::remove_all(tmp);std::cout<<"marian_runtime_smoke=passed\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';std::filesystem::remove_all(tmp);return 1;}

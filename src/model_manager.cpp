@@ -1,6 +1,7 @@
 #include "model_manager.hpp"
 #include "model_catalog.hpp"
 #include "http_range.hpp"
+#include "asset_reader.hpp"
 #include <curl/curl.h>
 #include <glib.h>
 #include <nlohmann/json.hpp>
@@ -371,6 +372,85 @@ Result ModelManager::import_gguf(size_t index,const fs::path& source,bool accept
         if(::fsync(output.fd)!=0)throw std::runtime_error("Cannot sync imported file.");
         check(stop);publish(pattern,dest);
         return ok("Local GGUF imported and verified. Original file was not changed.");
+    });
+}
+Result ModelManager::import_directory(size_t index,const fs::path& source,bool accepted,std::stop_token stop,const Progress& progress) const {
+    return guarded(stop,[&]{
+        if(!catalog::directory_model(index)||!accepted)
+            return fail("Select a registered NMT model and accept its terms first.");
+        verify_root(root_);Lock lock(root_);
+        const auto dest=catalog::installed(root_,index);
+        if(exists_entry(dest))return fail("Model entry already exists; remove it before importing.");
+        if(!source.is_absolute()||!fs::is_directory(fs::symlink_status(source)))
+            return fail("Select a local regular directory, not a symbolic link.");
+        const auto assets=catalog::directory_assets(index);
+        // Validate the complete known-file set before allocating staging space.
+        for(const auto& entry:fs::directory_iterator(source)){
+            check(stop);
+            if(!fs::is_regular_file(entry.symlink_status())||
+               std::none_of(assets.begin(),assets.end(),[&](const auto& a){return entry.path().filename()==a.name;}))
+                return fail("Unexpected entry in source folder; select the exact registered model package.");
+        }
+        std::uintmax_t total=0,done=0;
+        for(const auto& a:assets){
+            const auto path=source/a.name;
+            if(!fs::is_regular_file(fs::symlink_status(path))||fs::file_size(path)!=a.size)
+                return fail(std::string("Missing or invalid asset size: ")+a.name);
+            total+=a.size;
+        }
+        if(fs::space(dest.parent_path()).available<total)return fail("Not enough disk space to import the model.");
+        auto pattern=(dest.parent_path()/".uft-directory-import.XXXXXX").string();
+        if(!::mkdtemp(pattern.data()))throw std::runtime_error("Cannot create private import staging directory.");
+        // Remove only our known staged files, never recurse into the source.
+        struct Cleanup {
+            const std::string& path;
+            std::span<const catalog::Asset> assets;
+            bool published=false;
+            ~Cleanup() noexcept {
+                if(published)return;
+                try{
+                    std::error_code ec;
+                    for(const auto& a:assets)fs::remove(fs::path(path)/a.name,ec);
+                    fs::remove(path,ec);
+                }catch(...){}
+            }
+        } cleanup{pattern,assets};
+        const fs::path stage(pattern);
+        Fd parent(::open(dest.parent_path().c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
+        Fd staging(::open(stage.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
+        int last=-1;
+        for(const auto& a:assets){
+            check(stop);
+            Fd output(::openat(staging.fd,a.name,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600));
+            private_regular(output.fd);
+            std::unique_ptr<GChecksum,decltype(&g_checksum_free)> hash(g_checksum_new(G_CHECKSUM_SHA256),g_checksum_free);
+            if(!hash)throw std::runtime_error("Cannot initialize SHA-256.");
+            asset_reader::read_exact(source/a.name,a.size,[&]{check(stop);},[&](std::string_view bytes){
+                g_checksum_update(hash.get(),reinterpret_cast<const guchar*>(bytes.data()),static_cast<gssize>(bytes.size()));
+                for(std::size_t pos=0;pos<bytes.size();){
+                    check(stop);
+                    const auto n=::write(output.fd,bytes.data()+pos,bytes.size()-pos);
+                    if(n<0&&errno==EINTR)continue;
+                    if(n<=0)throw std::runtime_error("Cannot write staged model asset.");
+                    pos+=static_cast<std::size_t>(n);
+                }
+                done+=bytes.size();
+                const auto percent=static_cast<int>(100*done/total);
+                if(progress&&percent>last){last=percent;progress(static_cast<double>(done)/total);}
+            });
+            if(std::string_view(g_checksum_get_string(hash.get()))!=a.sha)
+                return fail(std::string("Local asset failed registered SHA-256: ")+a.name);
+            if(::fsync(output.fd)!=0)throw std::runtime_error("Cannot sync staged model asset.");
+        }
+        if(::fsync(staging.fd)!=0)throw std::runtime_error("Cannot sync staged model directory.");
+        check(stop);
+        // Prepare the successful outcome before crossing the commit point.
+        auto result=ok("Local NMT package imported and verified. Original folder was not changed.");
+        auto uncertain=ok("Local NMT package installed and verified, but directory sync failed; crash durability is uncertain.");
+        publish(stage,dest);
+        cleanup.published=true;
+        if(::fsync(parent.fd)!=0)return uncertain;
+        return result;
     });
 }
 Result ModelManager::remove(size_t index,std::stop_token stop) const {
