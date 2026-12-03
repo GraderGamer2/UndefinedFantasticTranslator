@@ -40,7 +40,8 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 
 ## Phase 5 — Hybrid
 - [x] Implement independent sequential candidates, raw alternative view, deterministic literal placeholder preference, NMT baseline otherwise, explicit one-engine fallback, cancellation and advisory ASCII number/acronym/line-break checks; local headless hybrid tests passed (exact staged hashes verified), build #7 compiled and passed regression tests; real dual-model testing pending.
-- [ ] Full multilingual terminology/glossary, name/number normalization and semantic checks; validate hybrid against references. Current heuristics are limited and do not estimate meaning.
+- [x] Unicode decimal digit, limited signs/percent and acronym/line-break normalization; session glossary with exact NFC phrase occurrence checks for both candidates. New CI pending.
+- [ ] Full locale-specific number/date parsing, persistent user dictionaries, name/terminology inflection, semantic checks and reference validation. Current heuristics do not estimate meaning.
 - [ ] Validate model-specific post-edit capability; add selection/quality estimation only with evidence.
 - [ ] Evaluate back-translation and semantic similarity without treating them as correctness proof.
 
@@ -53,15 +54,15 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Run and compare measured NMT, LLM and hybrid on real aligned references and target hardware. No fabricated confidence scores or benchmarks. Build #8 illustrative NLLB en→id smoke: 5/5 rows, chrF2 83.613, zero structural flags, median 338.386 ms, peak RSS 740408 KiB on CI with 2 threads.
 
 ## Phase 7 — Performance and privacy
-- [x] Explicit worker-side model release, bounded request-local NMT duplicate reuse and output bound; CI pending.
-- [x] Add headless worker idle CPU guard and retained-NMT idle process CPU diagnostic; local headless guard and hybrid regressions passed; CI pending.
+- [x] Explicit worker-side model release, bounded request-local NMT duplicate reuse and output bound; build #10 passed.
+- [x] Add headless worker idle CPU guard and retained-NMT idle process CPU diagnostic; local headless guard and hybrid regressions passed; build #10 passed, worker 65 µs CPU / 500146 µs wall; retained NMT 6097 µs CPU / 500123 µs wall (CI, not target hardware).
 - [ ] Measure CPU/GPU use, bandwidth, memory pressure, model retention, cancellation and true idle on Ryzen 7735HS/Radeon 680M.
 - [ ] Profile CPU/Vulkan inference, quantized kernels, allocations, cache, synchronization, compiler PGO and LTO.
 - [ ] Audit all dependency logging, telemetry, filesystem writes and network activity. No continuous inference, polling or timers.
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes); build #9 passed, artifact 15679684133 (20,533,593 compressed bytes).
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); build #7 passed, including hybrid regression tests, NLLB smoke and packaging; artifact 15679756551 (20,531,834 compressed bytes); build #9 passed, artifact 15679684133 (20,533,593 compressed bytes); build #10 passed, artifact 15682500293 (20,519,878 compressed bytes).
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
 - [ ] Build #5 dual-engine packaging verified; complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.

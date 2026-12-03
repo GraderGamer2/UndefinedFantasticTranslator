@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Unicode verification and session glossary (unreleased)
+
+- Build #10 passed: https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47026145306 . Artifact 15682500293 (20,519,878 compressed bytes). Real repeated-line regression, worker idle guard, NLLB inference and benchmark passed. CI worker idle: 65 µs CPU / 500146 µs wall; retained NLLB idle: 6097 µs CPU / 500123 µs wall. Illustrative 5-row NLLB chrF2 unchanged at 83.613; median 387.349 ms on shared CI, not a speed comparison or target-device measurement.
+
+- Explicitly use existing GLib Unicode tables in the core for decimal digit normalization, limited sign/percent preservation, NFC acronym matching and Unicode line separators. Source and returned translation UTF-8 validated; empty or invalid single-engine output rejected. No model decoding changes.
+- Added bounded session-only glossary with exact case-sensitive NFC source/target substring occurrence checks, per-candidate advisory warnings and no output rewriting or ranking. No persistence or additional inference. Clear/Swap remove session terms.
+- Added multilingual unit tests for Arabic-Indic/fullwidth digits, signs, percent, canonical equivalence, line separators, invalid UTF-8 and glossary parsing/occurrences; hybrid candidate-specific warning regression. Added cased/uncased script boundary handling for acronyms next to Japanese/Chinese text. Local native verification blocked by missing GLib development headers; full compilation and regressions pending CI. Locale numeric punctuation, spelled-out numbers, inflections and semantic equivalence are not solved.
+
 ## 2026-12-03 — Request-local reuse and idle resource controls (unreleased)
 
 - Verified build #9 (https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47023786787): native local import and preferences compiled, all CI regressions and real NLLB smoke/benchmark passed, AppImage packaged. Artifact 15679684133 (20,533,593 compressed bytes); actual GTK file picker and valid GGUF import unverified.

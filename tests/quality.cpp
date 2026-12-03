@@ -1,0 +1,33 @@
+#include "quality.hpp"
+#include <stdexcept>
+using namespace uft::quality;
+int main(){
+    const auto check=[](bool ok){if(!ok)throw std::runtime_error("Unicode quality regression");};
+    check(compare("123","１２３").numbers);
+    check(compare("123","١٢٣").numbers);
+    check(compare("123","۱۲۳").numbers);
+    check(!compare("123","١٢٤").numbers);
+    check(compare("−１２％","-12%").numbers);
+    check(!compare("-12%","12%").numbers);
+    check(!compare("12%","12").numbers);
+    check(compare("2026-12-03","2026/12/03").numbers);
+    check(compare("A\u0308Ö","ÄÖ").acronyms);
+    check(!compare("ÄÖ","ÄÜ").acronyms);
+    check(compare("CPU性能","CPU performance").acronyms);
+    check(!compare("CPU性能","GPU performance").acronyms);
+    check(compare("CPU性能","性能CPU").acronyms);
+    check(compare("Hello","bonjour").acronyms);
+    check(compare("a\r\nb","a\u2028b").line_breaks);
+    check(!compare("a\u2029b","ab").line_breaks);
+    check(!compare("\xc0\xaf","x").valid_unicode);
+    check(compare("","").valid_unicode);
+    auto g=parse_glossary("CPU => prosesor\r\n持続可能性 => keberlanjutan\n");
+    check(g.size()==2);
+    check(glossary_warnings("CPU 持続可能性","prosesor keberlanjutan",g).empty());
+    check(glossary_warnings("CPU CPU","prosesor",g).size()==1);
+    check(glossary_warnings("unrelated","unrelated",g).empty());
+    auto n=parse_glossary("Cafe\u0301 => Café");
+    check(glossary_warnings("Café","Cafe\u0301",n).empty());
+    bool refused=false;try{parse_glossary("CPU => ");}catch(const std::invalid_argument&){refused=true;}check(refused);
+    refused=false;try{parse_glossary("a => b => c");}catch(const std::invalid_argument&){refused=true;}check(refused);
+}

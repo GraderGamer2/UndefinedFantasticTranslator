@@ -40,6 +40,8 @@ struct Ui {
     GtkTextBuffer* source{};
     GtkTextBuffer* output{};
     GtkTextBuffer* alternative{};
+    GtkTextBuffer* glossary{};
+    GtkWidget* glossary_view{};
     GtkWidget* alternative_panel{};
     GtkWidget* alternative_copy{};
     GtkLabel* primary_label{};
@@ -107,6 +109,7 @@ void busy_state(Ui& u, bool busy) {
     gtk_widget_set_sensitive(u.clear_button, !busy);
     gtk_widget_set_sensitive(u.release_button, !busy);
     gtk_widget_set_sensitive(u.source_view, !busy);
+    gtk_widget_set_sensitive(u.glossary_view, !busy);
     if (u.model_controls) gtk_widget_set_sensitive(u.model_controls, !busy);
 }
 void reset_candidates(Ui& u) {
@@ -232,6 +235,8 @@ void translate(GtkButton*, gpointer data) {
     }
     uft::Request request;
     request.text = read(u.source);
+    try{request.glossary=uft::quality::parse_glossary(read(u.glossary));}
+    catch(const std::exception& e){gtk_label_set_text(u.status,e.what());return;}
     request.source = language_codes[from];
     request.target = language_codes[to + 1];
     request.mode = static_cast<uft::Mode>(mode);
@@ -402,6 +407,7 @@ void clear(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
     gtk_text_buffer_set_text(u.source, "", -1);
     gtk_text_buffer_set_text(u.output, "", -1);
+    gtk_text_buffer_set_text(u.glossary, "", -1);
     reset_candidates(u);
     gtk_label_set_text(u.status, "Ready. Install the selected translation model as described in README.");
 }
@@ -415,6 +421,8 @@ void swap(GtkButton*, gpointer data) {
     }
     gtk_drop_down_set_selected(u.from, to + 1);
     gtk_drop_down_set_selected(u.to, from - 1);
+    // The glossary is directional. Do not reuse old-direction terminology.
+    gtk_text_buffer_set_text(u.glossary,"",-1);
     auto previous = read(u.output);
     if (!previous.empty()) gtk_text_buffer_set_text(u.source, previous.c_str(), -1);
     gtk_text_buffer_set_text(u.output, "", -1);
@@ -584,6 +592,20 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_append(GTK_BOX(panes), u->alternative_panel);
     gtk_widget_set_visible(u->alternative_panel,FALSE);
     gtk_box_append(GTK_BOX(layout), panes);
+    auto* glossary_expander=gtk_expander_new("Session glossary (source => expected target)");
+    auto* glossary_box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+    gtk_expander_set_child(GTK_EXPANDER(glossary_expander),glossary_box);
+    auto* glossary_hint=gtk_label_new("One exact phrase pair per line. Advisory checks only; not saved or used to rewrite translation.");
+    gtk_label_set_wrap(GTK_LABEL(glossary_hint),TRUE);gtk_label_set_xalign(GTK_LABEL(glossary_hint),0);
+    gtk_box_append(GTK_BOX(glossary_box),glossary_hint);
+    auto* glossary_scroll=gtk_scrolled_window_new();
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(glossary_scroll),84);
+    u->glossary_view=gtk_text_view_new();
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(u->glossary_view),GTK_WRAP_WORD_CHAR);
+    u->glossary=gtk_text_view_get_buffer(GTK_TEXT_VIEW(u->glossary_view));
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(glossary_scroll),u->glossary_view);
+    gtk_box_append(GTK_BOX(glossary_box),glossary_scroll);
+    gtk_box_append(GTK_BOX(layout),glossary_expander);
     auto* actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     u->translate_button = button(actions, "Translate", G_CALLBACK(translate), u);
     u->cancel_button = button(actions, "Cancel", G_CALLBACK(cancel), u);

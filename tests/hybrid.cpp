@@ -40,8 +40,14 @@ int main(){
         require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative_engine=="LLM"&&a.alternative==l.answer);
         require(n.calls==1&&l.calls==1&&!n.resident&&!l.resident);
         require(n.seen.text==r.text&&l.seen.text==r.text&&n.seen.mode==Mode::nmt&&l.seen.mode==Mode::llm&&!n.seen.resources.retain_model&&!l.seen.resources.retain_model);
+        r.glossary={{"NASA","NASA"}};
         n.answer="NASA 23";l.answer="NASA {name} 23";
         a=c.translate(r);require(a.primary_engine=="LLM"&&a.alternative==n.answer);
+        r.glossary={{"NASA","expected-term"}};
+        a=c.translate(r);unsigned glossary_count=0;
+        for(const auto& warning:a.warnings)if(warning.find("Glossary entry 1")!=std::string::npos)++glossary_count;
+        require(glossary_count==2&&a.primary_engine=="LLM");
+        r.glossary.clear();
         l.error="missing model";a=c.translate(r);require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative.empty()&&!a.warnings.empty());
         n.error="missing model";a=c.translate(r);require(!a.error.empty()&&a.text.empty());
         n.error.clear();l.error.clear();n.cancel=true;const auto before=l.calls;

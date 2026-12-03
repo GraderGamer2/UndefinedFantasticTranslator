@@ -30,7 +30,7 @@ bool supports(const Engine& engine,const Request& r) {
     return has(r.source)&&has(r.target);
 }
 bool usable(const Result& r) {
-    return !r.cancelled && r.error.empty() && r.text.find_first_not_of(" \t\r\n")!=std::string::npos;
+    return !r.cancelled && r.error.empty() && quality::valid_utf8(r.text) && r.text.find_first_not_of(" \t\r\n")!=std::string::npos;
 }
 Result run_candidate(Engine& engine,const Request& r,std::stop_token stop,const Progress& progress) {
     try { return engine.translate(r,stop,progress); }
@@ -40,6 +40,8 @@ void append_checks(Result& r,const Request& request) {
     if(!usable(r))return;
     auto warnings=quality::compare(request.text,r.text).warnings();
     r.warnings.insert(r.warnings.end(),warnings.begin(),warnings.end());
+    auto terms=quality::glossary_warnings(request.text,r.text,request.glossary);
+    r.warnings.insert(r.warnings.end(),terms.begin(),terms.end());
 }
 Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token stop,const Progress& progress) {
     if(!supports(nmt,request)||!supports(llm,request))
@@ -79,6 +81,8 @@ Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token sto
     for(const auto& w:(prefer_llm?qb:qa).warnings())out.warnings.emplace_back(out.primary_engine+": "+w);
     for(const auto& w:alternative.warnings)out.warnings.emplace_back(out.alternative_engine+": "+w);
     for(const auto& w:(prefer_llm?qa:qb).warnings())out.warnings.emplace_back(out.alternative_engine+": "+w);
+    for(const auto& w:quality::glossary_warnings(request.text,out.text,request.glossary))out.warnings.emplace_back(out.primary_engine+": "+w);
+    for(const auto& w:quality::glossary_warnings(request.text,out.alternative,request.glossary))out.warnings.emplace_back(out.alternative_engine+": "+w);
     if(prefer_llm)out.warnings.emplace_back("LLM displayed because it preserved the detected literal placeholders; meaning is not verified.");
     else out.warnings.emplace_back("NMT baseline displayed; no calibrated semantic ranking is available.");
     if(out.text==out.alternative)out.warnings.emplace_back("Candidates match exactly; agreement is not proof of accuracy.");
@@ -91,6 +95,8 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
     if (r.text.find_first_not_of(" \t\r\n") == std::string::npos) return failure("Enter source text.");
     if (r.source.empty() || r.target.empty() || r.target == "auto") return failure("Select a target language.");
     if (r.source == r.target) return failure("Source and target languages must differ.");
+    if(r.text.size()>128*1024||!quality::valid_utf8(r.text))return failure("Source must be valid UTF-8 and at most 128 KiB.");
+    try{quality::validate_glossary(r.glossary);}catch(const std::exception& e){return failure(e.what());}
     if (r.mode == Mode::hybrid) {
         if(!nmt_||!llm_)return failure("Hybrid requires both translation engines.");
         try { return hybrid(*nmt_,*llm_,r,stop,progress); }
@@ -104,6 +110,7 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
         if (r.mode == Mode::llm && nmt_) nmt_->unload();
         auto result = engine->translate(r, stop, progress);
         if(stop.stop_requested())return cancelled();
+        if(result.error.empty()&&!result.cancelled&&!usable(result))return failure("Translation engine returned empty or invalid UTF-8 output.");
         if(usable(result)) {
             result.primary_engine=r.mode==Mode::nmt?"NMT":"LLM";
             append_checks(result,r);
