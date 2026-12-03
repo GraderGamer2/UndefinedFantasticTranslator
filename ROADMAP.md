@@ -12,7 +12,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Verify Wayland launch, CJK/RTL/IME/clipboard, filesystem writes, and idle wakeups on Debian 13. Build #34 passed the packaged headless Wayland UI contract; target GNOME, IME, clipboard, idle and filesystem acceptance remain open.
 - [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
 - [x] Event-driven translation progress with bounded integer updates, job IDs and weak window references; build #12 passed integrated CI.
-- [ ] Test progress, cancellation and lifecycle on Wayland. Build #34 passed packaged model-free worker release/cancellation delivery. Added explicit installed NLLB packaged GUI inference/progress/cancel/recovery/release/reload diagnostic, selected CI pending. Target desktop acceptance remains open.
+- [ ] Test progress, cancellation and lifecycle on Wayland. Build #34 passed packaged model-free worker release/cancellation delivery. Added explicit installed NLLB packaged GUI inference/progress/cancel/recovery/release/reload diagnostic, build #39 passed real NLLB packaged GUI lifecycle, limited network trace and HOME final-state checks. Target desktop acceptance remains open.
 - [x] Explicit private preferences save/load, validated format, atomic replacement, safe defaults; standalone settings tests passed and exact source hashes verified, build #9 passed integrated tests.
 - [x] Explicit headless startup diagnostic with shared RAII instance lock and distinct failure codes; build #25 passed native regression and startup diagnostic.
 - [x] In-window worker-construction failure handling, explicit catalog-to-engine selection, compact resource/removal rows and bounded progress updates; build #29 passed integrated compilation.
@@ -22,7 +22,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 
 - [x] Build #34 passed packaged model-free UI and worker delivery under headless Weston; limited IPv4/IPv6 trace passed. New explicit smoke is blocking when requested; HOME final-state assertion passed in build #35.
 
-- [x] Add event-driven installed-NLLB Wayland GUI lifecycle diagnostic and extend isolated Weston script to copy only registered NLLB assets from a caller-supplied fixture after explicit terms acceptance. Shell syntax and nine mock cases passed with exact Git blob hash; actual GTK compilation and real diagnostic pending. Stronger limited socket/destination trace and disposable HOME checks apply to both paths. No ordinary-launch timers or automatic downloads.
+- [x] Add event-driven installed-NLLB Wayland GUI lifecycle diagnostic and extend isolated Weston script to copy only registered NLLB assets from a caller-supplied fixture after explicit terms acceptance. Shell syntax and nine mock cases passed with exact Git blob hash; build #39 passed actual GTK compilation and real diagnostic. Stronger limited socket/destination trace and disposable HOME checks apply to both paths. No ordinary-launch timers or automatic downloads.
 
 ## Phase 2 — NMT
 - [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. Build #4 passed, including actual NLLB inference and AppImage packaging.
@@ -62,7 +62,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Preflight installed and partial entries together before model deletion; explicit uncertain removal after commit-point errors; build #29 passed integrated tests and live Marian lifecycle.
 - [x] Partial-download byte inspection, shared GGUF bounded import verification and directory durability reporting across install paths; build #30 passed integrated tests and real Marian lifecycle.
 - [x] Entire partial package preflight before network, aggregate remaining-space check, bounded installed verification and stale catalog-status invalidation; build #33 passed integrated and live lifecycle tests.
-- [ ] Verify live multi-page search and on-device model-manager UX; live Marian resume passed in build #18.
+- [ ] Verify live multi-page search and on-device model-manager UX; live Marian resume passed in build #18. Explicit CI search smoke now adds a broad bounded public query and requires 2–5 successfully processed pages with clean exhaustion or reported page cap; execution pending.
 - [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
 ## Phase 5 — Hybrid
@@ -77,6 +77,9 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate model-specific post-edit capability; add selection/quality estimation only with evidence.
 - [x] Implement bounded opt-in same-model NLLB round-trip diagnostic (no production ranking or output rewriting); build #32 completed 12/12 reconstructions, chrF2 77.475, three exact; no semantic claim.
 - [ ] Evaluate semantic similarity and calibrate against human assessment without treating back-translation as correctness proof; initial real round-trip diagnostic passed.
+
+- [x] Keep E/e scientific exponents attached to locale-normalized mantissas, preserve negative exponent and lexical precision, reject malformed canonical exponent tokens; 34 standalone numeric assertions passed with exact staged header/test hashes. Added integrated multilingual numeric and hybrid non-regression tests. Reuse explicit Unicode line and horizontal-space scanner for glossary parsing/line counting; add dictionary round-trip regression. Integrated tests pending.
+- [ ] Extend numeric/date parsing beyond the supported narrow grammar (including localized exponent symbols, ambiguous dates and inflected terms); no semantic correctness claim.
 
 ## Phase 6 — Evaluation
 - [x] Document FLORES+ aligned evaluation protocol and multilingual directions; five project-authored smoke rows only.

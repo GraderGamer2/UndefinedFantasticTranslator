@@ -29,7 +29,7 @@ int main(){
         check(refused&&std::filesystem::file_size(outside)==4);
         refused=false;try{(void)uft::load_settings(root);}catch(const std::runtime_error&){refused=true;}check(refused);
         check(uft::load_dictionary(root,"en","id").empty());
-        const std::string dictionary="CPU => prosesor\n持続可能性 => keberlanjutan\n";
+        const std::string dictionary="\u3000CPU => prosesor\u2028持続可能性 => keberlanjutan\u2029";
         uft::save_dictionary(root,"en","id",dictionary);
         check(uft::load_dictionary(root,"en","id")==dictionary);
         check(uft::load_dictionary(root,"id","en").empty());

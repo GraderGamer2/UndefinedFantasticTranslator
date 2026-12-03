@@ -23,4 +23,13 @@ int main(){
     check(canonical("1~23","fr").starts_with("raw:"));
     check(canonical("1D23","id").starts_with("raw:"));
     check(canonical("1","unknown")=="raw:1");
+    check(canonical("1.25E-3","en")=="num:1.25e-3");
+    check(canonical("1.25E-3","en")==canonical("1,25e-3","id"));
+    check(canonical("1e-3","en")!=canonical("1e3","id"));
+    check(canonical("1e+3","en")==canonical("1E3","id"));
+    check(canonical("1.20e3","en")!=canonical("1,2e3","id"));
+    check(canonical("1e03","en")!=canonical("1e3","id"));
+    check(canonical("1e-3%","en")=="num:1e-3%");
+    for(auto bad:{"1e","1e+","1e-","1e2e3","1e2.3","2026-12-03e2","e2"})
+        check(canonical(bad,"en").starts_with("raw:"));
 }

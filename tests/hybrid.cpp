@@ -62,6 +62,12 @@ int main(){
         a=c.translate(r);require(a.primary_engine=="NMT");
         l.answer="NASA {name} 1.234,50";
         a=c.translate(r);require(a.primary_engine=="LLM");
+        // A placeholder repair must not introduce a changed exponent sign.
+        r.text="Dose {name} 1.25e-3";
+        n.answer="Dosis 1,25e-3";l.answer="Dosis {name} 1,25e3";
+        a=c.translate(r);require(a.primary_engine=="NMT");
+        l.answer="Dosis {name} 1,25e-3";
+        a=c.translate(r);require(a.primary_engine=="LLM");
         r.text="NASA {name} 23";n.answer="NASA 23";l.answer="NASA {name} 23";
         l.error="missing model";a=c.translate(r);require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative.empty()&&!a.warnings.empty());
         n.error="missing model";a=c.translate(r);require(!a.error.empty()&&a.text.empty());

@@ -1,5 +1,6 @@
 #include "quality.hpp"
 #include "numeric_format.hpp"
+#include "line_span.hpp"
 #include "placeholder_check.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -38,9 +39,8 @@ gunichar next(std::string_view s,std::size_t& pos) {
     return cp;
 }
 std::string_view trim(std::string_view s) {
-    const auto start=s.find_first_not_of(" \t");
-    if(start==std::string_view::npos)return {};
-    return s.substr(start,s.find_last_not_of(" \t")-start+1);
+    const auto body=segmentation::line_body(s);
+    return s.substr(body.first,body.end-body.first);
 }
 std::size_t occurrences(std::string_view text,std::string_view phrase) {
     std::size_t count=0,pos=0;
@@ -117,12 +117,32 @@ std::vector<std::string> localized_numbers(std::string_view text,std::string_vie
         if(d<0){previous=cp;continue;}
         token+=static_cast<char>('0'+d);
         previous=cp;
+        bool exponent_seen=false;
         while(pos<text.size()){
             auto look=pos;
             auto c=next(text,look);
             const auto value=g_unichar_digit_value(c);
             if(value>=0){token+=static_cast<char>('0'+value);pos=look;previous=c;continue;}
-            const auto sep=numeric_separator(c);
+            // E/e followed immediately by a signed or unsigned integer.
+            // Keep the exponent attached to its mantissa. Do not merge
+            // unrelated words or interpret a malformed exponent.
+            if(!exponent_seen&&(c=='e'||c=='E'||c==0xff45||c==0xff25)){
+                auto end=look;
+                char sign=0;
+                if(end<text.size()){
+                    auto probe=end;
+                    sign=numeric_sign(next(text,probe));
+                    if(sign)end=probe;
+                }
+                if(end<text.size()){
+                    auto probe=end;
+                    if(g_unichar_digit_value(next(text,probe))>=0){
+                        token+='e';if(sign)token+=sign;
+                        pos=end;previous=c;exponent_seen=true;continue;
+                    }
+                }
+            }
+            const auto sep=exponent_seen?char{0}:numeric_separator(c);
             auto after=look;
             if(sep&&after<text.size()&&g_unichar_digit_value(next(text,after))>=0){
                 token+=sep;pos=look;previous=c;continue;
@@ -173,10 +193,10 @@ Tokens acronyms(std::string_view s) {
 }
 std::size_t breaks(std::string_view s) {
     std::size_t n=0;
-    for(std::size_t i=0;i<s.size();) {
-        const auto cp=next(s,i);
-        if(cp=='\r') {++n;if(i<s.size()&&s[i]=='\n')++i;}
-        else if(cp=='\n'||cp==0x85||cp==0x2028||cp==0x2029)++n;
+    for(std::size_t i=0;i<s.size();){
+        const auto span=segmentation::line_span(s,i);
+        if(span.end!=span.next)++n;
+        i=span.next;
     }
     return n;
 }
@@ -215,10 +235,9 @@ Glossary parse_glossary(std::string_view text) {
     if(text.size()>8192||!valid_utf8(text))throw std::invalid_argument("Glossary must be valid UTF-8 and at most 8 KiB.");
     Glossary entries;
     while(!text.empty()){
-        const auto end=text.find('\n');
-        auto line=text.substr(0,end);
-        text=end==std::string_view::npos?std::string_view{}:text.substr(end+1);
-        if(!line.empty()&&line.back()=='\r')line.remove_suffix(1);
+        const auto span=segmentation::line_span(text,0);
+        auto line=text.substr(0,span.end);
+        text.remove_prefix(span.next);
         line=trim(line);
         if(line.empty())continue;
         const auto split=line.find(" => ");

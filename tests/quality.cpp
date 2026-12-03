@@ -39,6 +39,14 @@ int main(){
     check(!compare("0001","1","en","id").numbers);
     check(!compare("1.20","1,2","en","id").numbers);
     check(!compare("12%","12","en","id").numbers);
+    check(compare("1.25E-3","1,25e-3","en","id").numbers);
+    check(compare("1e+3","１Ｅ３","en","ja").numbers);
+    check(compare("1e-3","١e−٣","en","ar").numbers);
+    check(!compare("1e-3","1e3","en","id").numbers);
+    check(!compare("1e-3","1e+3","en","id").numbers);
+    check(!compare("1e3 2e4","1e4 2e3","en","id").numbers);
+    check(!compare("1.20e3","1,2e3","en","id").numbers);
+    check(!compare("1e-3%","1e-3","en","id").numbers);
     check(compare("1,234","1234","en","ja").numbers);
     check(compare("123","١٢٣").numbers);
     check(compare("123","۱۲۳").numbers);
@@ -59,6 +67,9 @@ int main(){
     check(compare("","").valid_unicode);
     auto g=parse_glossary("CPU => prosesor\r\n持続可能性 => keberlanjutan\n");
     check(g.size()==2);
+    const auto unicode=parse_glossary("\u3000CPU => prosesor\u00a0\u0085\u2028持続可能性 => keberlanjutan\u2029\u2003");
+    check(unicode.size()==2&&unicode[0].source=="CPU"&&unicode[0].target=="prosesor"&&unicode[1].source=="持続可能性");
+    check(parse_glossary("\u3000\u2028\u00a0").empty());
     check(glossary_warnings("CPU 持続可能性","prosesor keberlanjutan",g).empty());
     check(glossary_warnings("CPU CPU","prosesor",g).size()==1);
     check(glossary_warnings("unrelated","unrelated",g).empty());
