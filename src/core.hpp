@@ -13,7 +13,12 @@ namespace uft {
 enum class Mode { nmt, llm, hybrid };
 struct Resources { unsigned cpu_threads = 8; int gpu_layers = 0; bool retain_model = true; std::string llm_quant = "Q4_K_M"; };
 struct Request { std::string text, source, target, context; Mode mode = Mode::nmt; Resources resources; };
-struct Result { std::string text, error; std::vector<std::string> warnings; bool cancelled = false; };
+struct Result {
+    std::string text, error;
+    std::vector<std::string> warnings;
+    bool cancelled = false;
+    std::string primary_engine, alternative, alternative_engine;
+};
 struct Capabilities { std::vector<std::string> languages; bool context = false, auto_detect = false, gpu = false, post_edit = false; };
 using Progress = std::function<void(double)>;
 class Engine {

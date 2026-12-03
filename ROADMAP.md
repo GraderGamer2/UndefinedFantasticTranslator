@@ -13,7 +13,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [x] Connect worker completion and cancellation to GTK main context, including deferred close while a job runs; new GUI path awaits CI/on-device verification.
 - [ ] Wire granular progress reporting and test lifecycle on Wayland.
 - [ ] Add persistent settings, model selectors, status and explicit startup error handling.
-- [x] Session-local CPU threads and model retention controls compiled in build #4; target UI behavior pending. Added LLM quant and offload controls, new CI pending.
+- [x] Session-local CPU threads and model retention controls compiled in build #4; target UI behavior pending. Added LLM quant and offload controls, build #6 compiled; target UI behavior pending.
 
 ## Phase 2 — NMT
 - [x] Pin CTranslate2 v4.6.0 commit, configure CPU-only oneDNN/INT8 and native SentencePiece; Build #2 failed at CT2 linking due to globally forced AVX2; corrected build retains upstream dispatch with Zen 3 tuning; build #3 successfully compiled and installed the SDK. Application configuration failed because protobuf-lite.pc was absent; dependency preflight and explicit libprotobuf-dev added. Build #4 passed, including actual NLLB inference and AppImage packaging.
@@ -31,12 +31,13 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 
 ## Phase 4 — Model management
 - [x] Native preview search with exact repository allowlist, pinned catalog, approximate sizes and license information; live test pending.
-- [x] Native resumable/cancellable HTTPS download, private staging, bounded writes, SHA-256, no-replace publish, installed verification and confirmed deletion; offline tests added, CI/live verification pending.
+- [x] Native resumable/cancellable HTTPS download, private staging, bounded writes, SHA-256, no-replace publish, installed verification and confirmed deletion; build #6 compiled and passed offline regressions; live verification pending.
 - [ ] Native local file-picker import, full language filtering, paginated search, network/resume regression and on-device UX tests.
 - [x] Download only exact registered data assets; explicit user action and license confirmation; no automatic requests or remote executable code.
 
 ## Phase 5 — Hybrid
-- [ ] Sequential candidates, terminology/format/numbers/names checks, documented uncertainties.
+- [x] Implement independent sequential candidates, raw alternative view, deterministic literal placeholder preference, NMT baseline otherwise, explicit one-engine fallback, cancellation and advisory ASCII number/acronym/line-break checks; local headless hybrid tests passed (exact staged hashes verified), integrated CI pending.
+- [ ] Full multilingual terminology/glossary, name/number normalization and semantic checks; validate hybrid against references. Current heuristics are limited and do not estimate meaning.
 - [ ] Validate model-specific post-edit capability; add selection/quality estimation only with evidence.
 - [ ] Evaluate back-translation and semantic similarity without treating them as correctness proof.
 
@@ -52,7 +53,7 @@ Read alongside AGENTS.md. A checked item denotes implemented source or a verifie
 - [ ] Validate quality regressions before accepting any numerical optimizations.
 
 ## Phase 8 — Distribution
-- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), new model manager preview pending.
+- [x] Foundation build #1 succeeded (run 47008033282); GUI compiled and core tests passed. New preview workflow builds pinned SDK, caches compilation, and packages an artifact; build #3 compiled the SDK but failed at application configuration. Fixed missing protobuf development dependency; SDK cache now saves immediately after successful installation, before downstream stages. Build #4 passed; preview artifact 15677293383 (10,574,042 bytes compressed). Build #5 passed; artifact 15677794064 (20,441,468 bytes compressed), build #6 passed and packaged artifact 15678044294 (20,507,366 bytes compressed); hybrid preview pending.
 - [x] Preview AppImage packaging script with version/hash-pinned packaging tool and runtime, no weights, inference library bundling and host GTK dependency.
 - [ ] Build #5 dual-engine packaging verified; complete runtime dependency/license audit and launch on Debian 13. NMT build #4 successfully packaged and extracted its AppImage.
 - [ ] Test on Debian 13 Wayland, publish release only after verification, document installation and model setup.

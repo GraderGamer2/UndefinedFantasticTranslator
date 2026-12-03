@@ -1,4 +1,6 @@
 #include "core.hpp"
+#include "quality.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -20,13 +22,80 @@ void private_dir(const std::filesystem::path& p) {
 void env(const char* key, const std::filesystem::path& value) {
     if (::setenv(key, value.c_str(), 1) != 0) throw std::runtime_error("Cannot configure application environment.");
 }
+bool supports(const Engine& engine,const Request& r) {
+    const auto caps=engine.capabilities();
+    const auto has=[&](const std::string& lang){
+        return std::find(caps.languages.begin(),caps.languages.end(),lang)!=caps.languages.end();
+    };
+    return has(r.source)&&has(r.target);
+}
+bool usable(const Result& r) {
+    return !r.cancelled && r.error.empty() && r.text.find_first_not_of(" \t\r\n")!=std::string::npos;
+}
+Result run_candidate(Engine& engine,const Request& r,std::stop_token stop,const Progress& progress) {
+    try { return engine.translate(r,stop,progress); }
+    catch (...) { return stop.stop_requested()?cancelled():failure("Engine raised an error."); }
+}
+void append_checks(Result& r,const Request& request) {
+    if(!usable(r))return;
+    auto warnings=quality::compare(request.text,r.text).warnings();
+    r.warnings.insert(r.warnings.end(),warnings.begin(),warnings.end());
+}
+Result hybrid(Engine& nmt,Engine& llm,const Request& request,std::stop_token stop,const Progress& progress) {
+    if(!supports(nmt,request)||!supports(llm,request))
+        return failure("Hybrid requires both engines to support the selected explicit languages. Use an individual engine for other pairs.");
+    // Avoid simultaneous residency even when an engine fails or throws.
+    struct Cleanup { Engine& a; Engine& b; ~Cleanup(){a.unload();b.unload();} } cleanup{nmt,llm};
+    nmt.unload();llm.unload();
+    auto r=request;
+    r.resources.retain_model=false;
+    r.mode=Mode::nmt;
+    auto a=run_candidate(nmt,r,stop,[&](double f){if(progress)progress(0.5*std::clamp(f,0.0,1.0));});
+    nmt.unload();
+    if(stop.stop_requested()||a.cancelled)return cancelled();
+    r.mode=Mode::llm;
+    auto b=run_candidate(llm,r,stop,[&](double f){if(progress)progress(0.5+0.5*std::clamp(f,0.0,1.0));});
+    llm.unload();
+    if(stop.stop_requested()||b.cancelled)return cancelled();
+    const bool av=usable(a),bv=usable(b);
+    if(!av&&!bv)return failure("Both hybrid candidates failed. NMT: "+(a.error.empty()?"No output.":a.error)+" LLM: "+(b.error.empty()?"No output.":b.error));
+    if(!av||!bv) {
+        auto out=av?std::move(a):std::move(b);
+        const auto& unavailable=av?b:a;
+        out.primary_engine=av?"NMT":"LLM";
+        out.warnings.emplace_back(std::string("Hybrid incomplete: ")+(av?"LLM":"NMT")+" failed: "+(unavailable.error.empty()?"No output.":unavailable.error));
+        append_checks(out,request);
+        return out;
+    }
+    const auto qa=quality::compare(request.text,a.text),qb=quality::compare(request.text,b.text);
+    // Literal-placeholder preservation is structural evidence only.
+    const bool prefer_llm=!qa.placeholders && qb.placeholders;
+    auto& primary=prefer_llm?b:a;
+    auto& alternative=prefer_llm?a:b;
+    Result out=std::move(primary);
+    out.primary_engine=prefer_llm?"LLM":"NMT";
+    out.alternative_engine=prefer_llm?"NMT":"LLM";
+    out.alternative=std::move(alternative.text);
+    for(const auto& w:(prefer_llm?qb:qa).warnings())out.warnings.emplace_back(out.primary_engine+": "+w);
+    for(const auto& w:alternative.warnings)out.warnings.emplace_back(out.alternative_engine+": "+w);
+    for(const auto& w:(prefer_llm?qa:qb).warnings())out.warnings.emplace_back(out.alternative_engine+": "+w);
+    if(prefer_llm)out.warnings.emplace_back("LLM displayed because it preserved the detected literal placeholders; meaning is not verified.");
+    else out.warnings.emplace_back("NMT baseline displayed; no calibrated semantic ranking is available.");
+    if(out.text==out.alternative)out.warnings.emplace_back("Candidates match exactly; agreement is not proof of accuracy.");
+    else out.warnings.emplace_back("Candidates differ; compare both before relying on the translation.");
+    return out;
+}
 }
 Result Controller::translate(const Request& r, std::stop_token stop, const Progress& progress) const {
     if (stop.stop_requested()) return cancelled();
     if (r.text.find_first_not_of(" \t\r\n") == std::string::npos) return failure("Enter source text.");
     if (r.source.empty() || r.target.empty() || r.target == "auto") return failure("Select a target language.");
     if (r.source == r.target) return failure("Source and target languages must differ.");
-    if (r.mode == Mode::hybrid) return failure("Hybrid translation is not implemented yet.");
+    if (r.mode == Mode::hybrid) {
+        if(!nmt_||!llm_)return failure("Hybrid requires both translation engines.");
+        try { return hybrid(*nmt_,*llm_,r,stop,progress); }
+        catch (...) { return stop.stop_requested()?cancelled():failure("Hybrid translation failed."); }
+    }
     auto* engine = r.mode == Mode::nmt ? nmt_ : llm_;
     if (!engine) return failure("This translation engine is not available in the foundation build.");
     try {
@@ -34,7 +103,12 @@ Result Controller::translate(const Request& r, std::stop_token stop, const Progr
         if (r.mode == Mode::nmt && llm_) llm_->unload();
         if (r.mode == Mode::llm && nmt_) nmt_->unload();
         auto result = engine->translate(r, stop, progress);
-        return stop.stop_requested() ? cancelled() : std::move(result);
+        if(stop.stop_requested())return cancelled();
+        if(usable(result)) {
+            result.primary_engine=r.mode==Mode::nmt?"NMT":"LLM";
+            append_checks(result,r);
+        }
+        return result;
     } catch (...) { return stop.stop_requested() ? cancelled() : failure("Translation engine failed."); }
 }
 Worker::Worker(const Controller& c) : controller_(c), thread_([this](std::stop_token s) { run(s); }) {}

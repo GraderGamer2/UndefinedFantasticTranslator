@@ -1,0 +1,58 @@
+#include "core.hpp"
+#include "quality.hpp"
+#include <iostream>
+#include <stdexcept>
+using namespace uft;
+namespace {
+void require(bool yes){if(!yes)throw std::runtime_error("Hybrid regression failed");}
+struct Fake final:Engine {
+    Fake* other=nullptr;
+    bool resident=false, cancel=false, throws=false;
+    unsigned calls=0;
+    std::string answer,error;
+    Request seen;
+    Capabilities capabilities()const override {Capabilities c;c.languages={"en","id"};return c;}
+    void load(const std::filesystem::path&,const Resources&,std::stop_token,const Progress&)override{}
+    void unload()noexcept override{resident=false;}
+    Result translate(const Request& r,std::stop_token,const Progress&)override {
+        require(other&&!other->resident);
+        resident=true;++calls;seen=r;
+        if(throws)throw std::runtime_error("test");
+        Result out;out.text=answer;out.error=error;out.cancelled=cancel;return out;
+    }
+};
+}
+int main(){
+    try {
+        auto eq=quality::compare("NASA {name} 2026\r\n%s","NASA {name} 2026\n%s");
+        require(eq.placeholders&&eq.numbers&&eq.acronyms&&eq.line_breaks);
+        auto bad=quality::compare("NASA $" "{name} {{user}} %d 23\n","ESA {name} {{other}} 24");
+        require(!bad.placeholders&&!bad.numbers&&!bad.acronyms&&!bad.line_breaks&&bad.warnings().size()==4);
+        require(quality::compare("%s %s {x}","{x} %s %s").placeholders);
+        require(!quality::compare("%s %s","%s").placeholders);
+        require(!quality::compare("%s %d","%d %s").placeholders);
+        require(quality::compare("100%%","100%").placeholders);
+        Fake n,l;n.other=&l;l.other=&n;
+        Controller c(&n,&l);
+        Request r;r.mode=Mode::hybrid;r.source="en";r.target="id";r.text="NASA {name} 23";
+        n.answer="NASA {name} 23";l.answer="NASA {name} 24";
+        auto a=c.translate(r);
+        require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative_engine=="LLM"&&a.alternative==l.answer);
+        require(n.calls==1&&l.calls==1&&!n.resident&&!l.resident);
+        require(n.seen.text==r.text&&l.seen.text==r.text&&n.seen.mode==Mode::nmt&&l.seen.mode==Mode::llm&&!n.seen.resources.retain_model&&!l.seen.resources.retain_model);
+        n.answer="NASA 23";l.answer="NASA {name} 23";
+        a=c.translate(r);require(a.primary_engine=="LLM"&&a.alternative==n.answer);
+        l.error="missing model";a=c.translate(r);require(a.error.empty()&&a.primary_engine=="NMT"&&a.alternative.empty()&&!a.warnings.empty());
+        n.error="missing model";a=c.translate(r);require(!a.error.empty()&&a.text.empty());
+        n.error.clear();l.error.clear();n.cancel=true;const auto before=l.calls;
+        a=c.translate(r);require(a.cancelled&&a.text.empty()&&l.calls==before&&!n.resident&&!l.resident);
+        n.cancel=false;l.cancel=true;a=c.translate(r);
+        require(a.cancelled&&a.text.empty()&&a.alternative.empty()&&!n.resident&&!l.resident);
+        l.cancel=false;n.answer=l.answer;a=c.translate(r);
+        require(a.primary_engine=="NMT"&&a.text==a.alternative&&!a.warnings.empty());
+        n.throws=true;a=c.translate(r);require(a.primary_engine=="LLM"&&!a.warnings.empty()&&!n.resident&&!l.resident);
+        r.target="nb";const auto calls=n.calls;require(!c.translate(r).error.empty()&&n.calls==calls);
+        r.target="id";r.mode=Mode::llm;a=c.translate(r);require(a.error.empty()&&a.primary_engine=="LLM");
+        return 0;
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

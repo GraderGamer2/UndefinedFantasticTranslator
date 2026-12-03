@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Hybrid candidate comparison preview (unreleased)
+
+- Implemented independent NMT and LLM requests with shared original input, explicit language intersection, sequential one-engine residency and forced unload after each hybrid candidate. Both raw outputs are exposed in the GTK frontend; no automatic LLM post-editing.
+- NMT is the baseline unless only the LLM preserves the detected literal placeholders. One-engine failure yields an explicitly incomplete result; both failed returns an error; cancellation discards candidates. No numerical confidence or claim of semantic superiority.
+- All modes receive limited advisory checks for simple named/printf placeholders, ASCII digit runs, uppercase ASCII acronym tokens and line-break counts. These do not normalize locales or recognize arbitrary names, terminology, dates, semantics or all template grammars. Preserve raw output; warnings are session-only.
+- Added headless hybrid regressions for independent requests, residency, unsupported pairs, selection, structural checks, fallback, exceptions and cancellation. Local GCC 14.2 C++23, Zen 3, O3 and LTO hybrid regression executable passed; all five staged source/header/test blob hashes match the exact locally compiled files. Integrated GUI and real dual-model tests remain pending. Build #6 completed successfully before this change was committed: model management compiled, offline tests and real NLLB smoke passed, artifact 15678044294 (20,507,366 compressed bytes). Live download/resume and real HY-MT inference remain unverified. Added explicit regression for printf argument order, second-engine cancellation and exact agreement.
+
 ## 2026-12-03 — Native model management preview (unreleased)
 
 - Verified [build #5](https://github.com/GraderGamer2/UndefinedFantasticTranslator/actions/runs/47018915337): both engines compiled, CTranslate2 cache hit, all regression tests and NLLB real-model smoke passed, AppImage packaged. Artifact 15677794064 is 20,441,468 bytes compressed. HY-MT real inference and device Vulkan testing remain unverified.

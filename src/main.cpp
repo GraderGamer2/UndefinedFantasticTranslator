@@ -22,7 +22,11 @@ namespace {
 constexpr const char* language_names[] = {"Auto detection (pending)", "English", "Indonesian", "Japanese", "German", "Norwegian Bokmal", "Norwegian Nynorsk", "Chinese (Simplified)", "Korean", "Arabic", "French", "Spanish", nullptr};
 constexpr const char* language_codes[] = {"auto", "en", "id", "ja", "de", "nb", "nn", "zh-Hans", "ko", "ar", "fr", "es"};
 #ifdef UFT_HAVE_LLM
-constexpr const char* modes[] = {"NMT only", "LLM only (preview)", "Hybrid (pending)", nullptr};
+#ifdef UFT_HAVE_NMT
+constexpr const char* modes[] = {"NMT only", "LLM only (preview)", "Hybrid (preview)", nullptr};
+#else
+constexpr const char* modes[] = {"NMT only (pending)", "LLM only (preview)", "Hybrid (unavailable)", nullptr};
+#endif
 constexpr const char* quants[] = {"Q4_K_M", "Q6_K", "Q8_0", nullptr};
 #else
 constexpr const char* modes[] = {"NMT only", "LLM only (pending)", "Hybrid (pending)", nullptr};
@@ -31,6 +35,12 @@ constexpr unsigned language_count = sizeof(language_codes) / sizeof(language_cod
 struct Ui {
     GtkTextBuffer* source{};
     GtkTextBuffer* output{};
+    GtkTextBuffer* alternative{};
+    GtkWidget* alternative_panel{};
+    GtkWidget* alternative_copy{};
+    GtkLabel* primary_label{};
+    GtkLabel* alternative_label{};
+    GtkLabel* checks_label{};
     GtkDropDown* from{};
     GtkDropDown* to{};
     GtkDropDown* mode{};
@@ -91,6 +101,13 @@ void busy_state(Ui& u, bool busy) {
     gtk_widget_set_sensitive(u.source_view, !busy);
     if (u.model_controls) gtk_widget_set_sensitive(u.model_controls, !busy);
 }
+void reset_candidates(Ui& u) {
+    gtk_text_buffer_set_text(u.alternative, "", -1);
+    gtk_widget_set_visible(u.alternative_panel,FALSE);
+    gtk_widget_set_sensitive(u.alternative_copy,FALSE);
+    gtk_label_set_text(u.primary_label,"Translation");
+    gtk_label_set_text(u.checks_label,"");
+}
 struct Delivery {
     GWeakRef window;
     uft::Result result;
@@ -115,7 +132,19 @@ gboolean deliver(gpointer data) {
         else if (!d.result.error.empty()) gtk_label_set_text(u->status, d.result.error.c_str());
         else {
             gtk_text_buffer_set_text(u->output, d.result.text.c_str(), -1);
-            gtk_label_set_text(u->status, "Translation complete. Experimental model; review accuracy.");
+            const auto primary = d.result.primary_engine.empty() ? std::string("Translation") : d.result.primary_engine + " — displayed candidate";
+            gtk_label_set_text(u->primary_label,primary.c_str());
+            if(!d.result.alternative.empty()) {
+                gtk_text_buffer_set_text(u->alternative,d.result.alternative.c_str(),-1);
+                const auto label=d.result.alternative_engine+" — alternative";
+                gtk_label_set_text(u->alternative_label,label.c_str());
+                gtk_widget_set_visible(u->alternative_panel,TRUE);
+                gtk_widget_set_sensitive(u->alternative_copy,TRUE);
+            }
+            std::string warnings;
+            for(const auto& warning:d.result.warnings){if(!warnings.empty())warnings+='\n';warnings+=warning;}
+            gtk_label_set_text(u->checks_label,warnings.c_str());
+            gtk_label_set_text(u->status, "Translation complete. Review accuracy; structural checks are not semantic verification.");
         }
     }
     g_object_unref(window);
@@ -161,7 +190,7 @@ void translate(GtkButton*, gpointer data) {
     request.resources.cpu_threads = static_cast<unsigned>(gtk_spin_button_get_value_as_int(u.cpu_threads));
     request.resources.retain_model = gtk_check_button_get_active(u.retain_model);
 #ifdef UFT_HAVE_LLM
-    if (request.mode == uft::Mode::llm) {
+    if (request.mode == uft::Mode::llm || request.mode == uft::Mode::hybrid) {
         const auto index = gtk_drop_down_get_selected(u.quant);
         if (index >= uft::hymt::models.size()) {
             gtk_label_set_text(u.status, "Select a registered GGUF quantization.");
@@ -189,8 +218,9 @@ void translate(GtkButton*, gpointer data) {
         return;
     }
     gtk_text_buffer_set_text(u.output, "", -1);
+    reset_candidates(u);
     busy_state(u, true);
-    gtk_label_set_text(u.status, "Translating / loading model...");
+    gtk_label_set_text(u.status, mode==2 ? "Hybrid: translating independently with both engines..." : "Translating / loading model...");
 }
 #ifdef UFT_HAVE_MODELS
 struct ModelProgress {
@@ -266,6 +296,7 @@ void clear(GtkButton*, gpointer data) {
     auto& u = *static_cast<Ui*>(data);
     gtk_text_buffer_set_text(u.source, "", -1);
     gtk_text_buffer_set_text(u.output, "", -1);
+    reset_candidates(u);
     gtk_label_set_text(u.status, "Ready. Install the selected translation model as described in README.");
 }
 void swap(GtkButton*, gpointer data) {
@@ -281,6 +312,7 @@ void swap(GtkButton*, gpointer data) {
     auto previous = read(u.output);
     if (!previous.empty()) gtk_text_buffer_set_text(u.source, previous.c_str(), -1);
     gtk_text_buffer_set_text(u.output, "", -1);
+    reset_candidates(u);
     gtk_label_set_text(u.status, "Languages swapped.");
 }
 void copy(GtkButton* button, gpointer data) {
@@ -290,9 +322,15 @@ void copy(GtkButton* button, gpointer data) {
     gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(button)), value.c_str());
     gtk_label_set_text(u.status, "Copied translation.");
 }
-GtkWidget* panel(const char* label, GtkTextBuffer** buffer, bool editable, GtkWidget** view_out = nullptr) {
+void copy_alternative(GtkButton* button,gpointer data) {
+    auto& u=*static_cast<Ui*>(data);
+    auto value=read(u.alternative);
+    if(!value.empty())gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(button)),value.c_str());
+}
+GtkWidget* panel(const char* label, GtkTextBuffer** buffer, bool editable, GtkWidget** view_out = nullptr, GtkLabel** label_out = nullptr) {
     auto* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     auto* heading = gtk_label_new(label);
+    if(label_out)*label_out=GTK_LABEL(heading);
     gtk_label_set_xalign(GTK_LABEL(heading), 0);
     gtk_box_append(GTK_BOX(box), heading);
     auto* scroll = gtk_scrolled_window_new();
@@ -377,7 +415,8 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_append(GTK_BOX(llm_controls), gtk_label_new("HY-MT: territorial license; see README"));
     g_signal_connect(u->mode, "notify::selected", G_CALLBACK(+[](GObject*, GParamSpec*, gpointer p) {
         auto* state = static_cast<Ui*>(p);
-        const bool llm_mode = gtk_drop_down_get_selected(state->mode) == 1;
+        const auto selected = gtk_drop_down_get_selected(state->mode);
+        const bool llm_mode = selected == 1 || selected == 2;
         gtk_widget_set_sensitive(GTK_WIDGET(state->quant), llm_mode);
         gtk_widget_set_sensitive(GTK_WIDGET(state->gpu_layers), llm_mode);
     }), u);
@@ -427,7 +466,10 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_box_set_homogeneous(GTK_BOX(panes), TRUE);
     gtk_widget_set_vexpand(panes, TRUE);
     gtk_box_append(GTK_BOX(panes), panel("Source text", &u->source, true, &u->source_view));
-    gtk_box_append(GTK_BOX(panes), panel("Translation", &u->output, false));
+    gtk_box_append(GTK_BOX(panes), panel("Translation", &u->output, false, nullptr, &u->primary_label));
+    u->alternative_panel=panel("Alternative", &u->alternative, false, nullptr, &u->alternative_label);
+    gtk_box_append(GTK_BOX(panes), u->alternative_panel);
+    gtk_widget_set_visible(u->alternative_panel,FALSE);
     gtk_box_append(GTK_BOX(layout), panes);
     auto* actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     u->translate_button = button(actions, "Translate", G_CALLBACK(translate), u);
@@ -435,11 +477,21 @@ void activate(GtkApplication* app, gpointer data) {
     gtk_widget_set_sensitive(u->cancel_button, FALSE);
     u->clear_button = button(actions, "Clear", G_CALLBACK(clear), u);
     button(actions, "Copy translation", G_CALLBACK(copy), u);
+    u->alternative_copy=button(actions,"Copy alternative",G_CALLBACK(copy_alternative),u);
+    gtk_widget_set_sensitive(u->alternative_copy,FALSE);
     gtk_box_append(GTK_BOX(layout), actions);
     u->status = GTK_LABEL(gtk_label_new("Ready. Install the selected translation model as described in README."));
     gtk_label_set_xalign(u->status, 0);
     gtk_label_set_wrap(u->status, TRUE);
     gtk_box_append(GTK_BOX(layout), GTK_WIDGET(u->status));
+    auto* checks=gtk_expander_new("Translation checks / uncertainties");
+    gtk_expander_set_expanded(GTK_EXPANDER(checks),TRUE);
+    u->checks_label=GTK_LABEL(gtk_label_new(""));
+    gtk_label_set_wrap(u->checks_label,TRUE);
+    gtk_label_set_xalign(u->checks_label,0);
+    gtk_label_set_selectable(u->checks_label,TRUE);
+    gtk_expander_set_child(GTK_EXPANDER(checks),GTK_WIDGET(u->checks_label));
+    gtk_box_append(GTK_BOX(layout),checks);
     gtk_window_present(GTK_WINDOW(window));
 }
 }
